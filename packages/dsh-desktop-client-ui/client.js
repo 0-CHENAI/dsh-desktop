@@ -274,6 +274,11 @@ window.__ModuleLoader__.load({
         const style = document.createElement('style')
         style.id = id
         style.textContent = `
+          /* Match the menu tint over an opaque base so scrolling rows cannot show through. */
+          [data-menu-material="translucent"] > [id$="-models"] > [data-menu-group] > [data-menu-group-heading][data-stuck] {
+            background: linear-gradient(var(--dsw-menu-surface-fill), var(--dsw-menu-surface-fill)),
+              var(--dsw-alias-bg-base);
+          }
           /* Third-party plugins (dshmarket, dsh-better-sidebar) draw custom icons via ::before on settings nav rows,
              expecting direct > svg to hide the fallback gear. In 0.2.2-rc.1, navIcon wraps the fallback in a span,
              so ensure the fallback gear container is hidden when custom nav marker is present. */
