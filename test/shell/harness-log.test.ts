@@ -1,0 +1,181 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { tailLog } from '../../src/main/desktop-service/service'
+import { latestHarnessAttemptLogs } from '../../src/main/recovery/harness-log'
+import { HarnessLog, PARTIAL_LINE_LIMIT } from '../../src/main/shell/harness-log'
+
+const temporary: string[] = []
+
+afterEach(async () => {
+  await Promise.all(temporary.splice(0).map(path => rm(path, { recursive: true, force: true })))
+})
+
+describe('harness log', () => {
+  it('keeps a child process tail that parsers and crash upload can read', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'harness-log-'))
+    temporary.push(directory)
+    const path = join(directory, 'harness.log')
+    const log = new HarnessLog(path)
+    log.beginLaunch('startup')
+    log.note('[desktop] starting 2020-01-01T00:00:00.000Z')
+    log.note('[desktop] older noise')
+    log.note('[desktop] starting 2026-11-16T00:00:00.000Z')
+    const child = spawn(process.execPath, ['-e', [
+      "process.stdout.write('hello stdout\\npartial')",
+      "process.stderr.write('boom stderr\\nhttp://127.0.0.1:9/?token=secret\\n')"
+    ].join('\n')])
+    child.stdout?.setEncoding('utf8')
+    child.stderr?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => { log.writeProcessOutput('stdout', chunk) })
+    child.stderr?.on('data', (chunk: string) => { log.writeProcessOutput('stderr', chunk) })
+    await once(child, 'close')
+    log.finishProcessOutput()
+    await log.flush()
+
+    const text = await readFile(path, 'utf8')
+    expect(text).toContain('[stdout] hello stdout')
+    expect(text).toContain('[stdout] partial')
+    expect(text).toContain('[stderr] boom stderr')
+    expect(text).toContain('token=[redacted]')
+    expect(text.includes('token=secret')).toBe(false)
+    const attempt = latestHarnessAttemptLogs(log.recentLines())
+    expect(attempt.some(line => line.includes('older noise'))).toBe(false)
+    expect(attempt.some(line => line.includes('[stdout] hello stdout'))).toBe(true)
+    const tailed = tailLog(path)
+    expect(tailed.logStatus).toBe('ok')
+    expect(tailed.lines.some(line => line.includes('hello stdout'))).toBe(true)
+
+    const appended = new HarnessLog(path)
+    appended.note('[desktop] appended')
+    await appended.flush()
+    const again = await readFile(path, 'utf8')
+    expect(again).toContain('hello stdout')
+    expect(again).toContain('[desktop] appended')
+  })
+
+  it('keeps a host diagnostic in the tail crash upload reads', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'harness-log-'))
+    temporary.push(directory)
+    const path = join(directory, 'harness.log')
+    const log = new HarnessLog(path)
+    log.beginLaunch('startup')
+    log.writeProcessOutput('stderr', 'partial without newline')
+    log.finishProcessOutput()
+    log.noteHostDiagnostic([
+      'Configuration file: startup.yml',
+      '--- startup entries ---',
+      'http://127.0.0.1/?token=secret',
+      'x'.repeat(1800)
+    ].join('\n'))
+    await log.flush()
+
+    const text = await readFile(path, 'utf8')
+    expect(text).toContain('[stderr] partial without newline')
+    expect(text).toContain('[desktop] host diagnostic:')
+    expect(text).toContain('Configuration file: startup.yml')
+    expect(text).toContain('token=[redacted]')
+    expect(text.includes('token=secret')).toBe(false)
+    const tailed = tailLog(path)
+    expect(tailed.logStatus).toBe('ok')
+    expect(tailed.lines.some(line => line.includes('partial without newline'))).toBe(true)
+    expect(tailed.lines.some(line => line.includes('startup entries'))).toBe(true)
+    expect(tailed.lines.some(line => line.includes('token=secret'))).toBe(false)
+    expect(tailed.lines.some(line => line.includes('x'.repeat(1800)))).toBe(true)
+  })
+
+  it('redacts tokens split across chunk boundaries and trailing partial lines', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'harness-log-'))
+    temporary.push(directory)
+    const path = join(directory, 'harness.log')
+    const log = new HarnessLog(path)
+    log.beginLaunch('startup')
+    log.writeProcessOutput('stdout', 'http://127.0.0.1/?tok')
+    log.writeProcessOutput('stdout', 'en=secret-one\nhttp://127.0.0.1/?token=sec')
+    log.writeProcessOutput('stdout', 'ret-two')
+    log.finishProcessOutput()
+    await log.flush()
+
+    const text = await readFile(path, 'utf8')
+    expect(text).not.toContain('secret-one')
+    expect(text).not.toContain('ret-two')
+    expect(text).toContain('http://127.0.0.1/?token=[redacted]')
+    expect(log.recentLines().join('\n')).not.toContain('secret-one')
+    expect(log.recentLines().join('\n')).not.toContain('ret-two')
+  })
+
+  it('bounds buffered output for long lines without newlines and carriage-return progress updates', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'harness-log-'))
+    temporary.push(directory)
+    const path = join(directory, 'harness.log')
+    const log = new HarnessLog(path)
+    log.beginLaunch('startup')
+
+    // Carriage-return-only progress updates flush incrementally without waiting for \n.
+    log.writeProcessOutput('stdout', 'download 10%\rdownload 20%\rdownload 30%')
+    expect(log.recentLines()).toContain('[stdout] download 10%')
+    expect(log.recentLines()).toContain('[stdout] download 20%')
+    expect(log.recentLines()).not.toContain('[stdout] download 30%')
+
+    // CRLF split across chunk boundaries emits clean lines without blanks.
+    log.writeProcessOutput('stdout', '\r')
+    log.writeProcessOutput('stdout', '\nafter-crlf\n')
+    expect(log.recentLines()).toContain('[stdout] download 30%')
+    expect(log.recentLines()).toContain('[stdout] after-crlf')
+
+    // Unterminated output longer than PARTIAL_LINE_LIMIT flushes in bounded pieces before exit.
+    const totalLength = PARTIAL_LINE_LIMIT * 3 + 250
+    for (let offset = 0; offset < totalLength; offset += 512) {
+      log.writeProcessOutput('stderr', 'x'.repeat(Math.min(512, totalLength - offset)))
+    }
+    const flushedBeforeExit = log.recentLines().filter(line => line.startsWith('[stderr] '))
+    expect(flushedBeforeExit.length).toBeGreaterThanOrEqual(3)
+    expect(flushedBeforeExit.every(line => line.length <= '[stderr] '.length + PARTIAL_LINE_LIMIT)).toBe(true)
+
+    log.finishProcessOutput()
+    await log.flush()
+    const flushedAfterExit = log.recentLines().filter(line => line.startsWith('[stderr] '))
+    const reconstructedLength = flushedAfterExit.reduce((sum, line) => sum + line.length - '[stderr] '.length, 0)
+    expect(reconstructedLength).toBe(totalLength)
+  })
+
+  it('preserves token redaction across incremental partial-line flush boundaries', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'harness-log-'))
+    temporary.push(directory)
+    const path = join(directory, 'harness.log')
+    const log = new HarnessLog(path)
+    log.beginLaunch('startup')
+
+    // Case 1: `?token=` prefix straddles the PARTIAL_LINE_LIMIT flush cut before any newline arrives.
+    log.writeProcessOutput('stdout', `${'a'.repeat(PARTIAL_LINE_LIMIT - 3)}?to`)
+    log.writeProcessOutput('stdout', 'ken=prefix-cut-secret')
+    expect(log.recentLines()).toContain(`[stdout] ${'a'.repeat(PARTIAL_LINE_LIMIT - 3)}`)
+    log.writeProcessOutput('stdout', '&afterPrefix=1\n')
+
+    // Case 2: Token value straddles the PARTIAL_LINE_LIMIT flush cut across chunks.
+    log.writeProcessOutput('stdout', `${'b'.repeat(PARTIAL_LINE_LIMIT - 12)}?token=value-part-one-`)
+    log.writeProcessOutput('stdout', 'value-part-two-secret&afterValue=1\n')
+
+    // Case 3: Single token value much longer than PARTIAL_LINE_LIMIT across multiple chunks.
+    log.writeProcessOutput('stderr', `${'c'.repeat(PARTIAL_LINE_LIMIT - 10)}?token=${'S'.repeat(PARTIAL_LINE_LIMIT)}`)
+    log.writeProcessOutput('stderr', `${'Z'.repeat(PARTIAL_LINE_LIMIT)}&afterHuge=1\nnext-safe-line\n`)
+
+    log.finishProcessOutput()
+    await log.flush()
+
+    const text = await readFile(path, 'utf8')
+    const combined = `${text}\n${log.recentLines().join('\n')}`
+    expect(combined).not.toContain('prefix-cut-secret')
+    expect(combined).not.toContain('value-part-one')
+    expect(combined).not.toContain('value-part-two-secret')
+    expect(combined).not.toContain('SSSS')
+    expect(combined).not.toContain('ZZZZ')
+    expect(text).toContain('?token=[redacted]&afterPrefix=1')
+    expect(text).toContain('&afterValue=1')
+    expect(text).toContain('&afterHuge=1')
+    expect(text).toContain('[stderr] next-safe-line')
+  })
+})

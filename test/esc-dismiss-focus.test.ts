@@ -22,8 +22,8 @@ describe('Esc dismiss does not leave a focus ring', () => {
     expect(patch).toContain('diff --git')
     expect(installed).not.toContain('triggerButton.current?.focus()')
     expect(installed).not.toContain('const triggerButton = (0, react.useRef)(null)')
-    expect(installed).toContain('"aria-haspopup": "dialog"')
-    expect(installed).toContain('useModalLayer)(panel, true, onClose)')
+    expect(installed).toMatch(/"aria-haspopup":\s*["`]dialog["`]/)
+    expect(installed).toMatch(/useModalLayer\)\(panel,\s*true,\s*onClose\)/)
   })
 
   it('mounts the shared Escape handler in the current shipped preload', async () => {

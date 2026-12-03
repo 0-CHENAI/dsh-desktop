@@ -19,10 +19,10 @@ describe('provider error classification patches', () => {
       deepseekPatch.lastIndexOf('status === 401')
     )
     expect(piAiPatch).toContain(
-      '+\tif (/\\b401\\b/.test(message)) return "AUTH";'
+      '+\tif (/\\b401\\b/.test(statusSource)) return "AUTH";'
     )
     expect(piAiPatch).toContain(
-      '+\tif (/\\b403\\b/.test(message)) return "FORBIDDEN";'
+      '+\tif (/\\b403\\b/.test(statusSource)) return "FORBIDDEN";'
     )
     expect(piAiPatch.indexOf('isQuotaExceededError(message)')).toBeLessThan(
       piAiPatch.lastIndexOf('\\b401\\b')
@@ -50,18 +50,32 @@ describe('provider error classification patches', () => {
       expect(patch).toContain(
         'The model provider denied this request. Check your account permissions, region, or model access.'
       )
+      for (const suffix of ['server', 'transport', 'timeout', 'invalid', 'rateLimit', 'unknown']) {
+        expect(patch).toContain(`"${prefix}.failure.${suffix}"`)
+      }
+      expect(patch).toContain('模型服务暂时不可用，请稍后重试。')
+      expect(patch).toContain('The model service is temporarily unavailable. Please retry later.')
+      expect(patch).toContain('连接模型服务时中断，请检查网络后重试。')
+      expect(patch).toContain('The connection to the model service was interrupted. Check your network and retry.')
+      expect(patch).toContain('模型请求超时，请稍后重试。')
+      expect(patch).toContain('The model request timed out. Please retry later.')
+      expect(patch).toContain('模型服务拒绝了请求参数，请检查模型设置或附件。')
+      expect(patch).toContain('The model service rejected the request. Check the model settings or attachments.')
+      expect(patch).toContain('请求过于频繁，请稍后重试。')
+      expect(patch).toContain('Too many requests. Please retry later.')
+      expect(patch).toContain('模型服务返回未知错误；若问题持续，请检查服务商状态。可尝试重新发送。')
+      expect(patch).toContain('The model service returned an unknown error. Check provider status if it persists, or try sending again.')
     }
   })
 
   it('recovers a provider terminal message that omits its content array', async () => {
-    const patch = await readPatch('@deepseek-ai/dsh-llm-pi-ai')
-    const additions = patch
-      .split('\n')
-      .filter((line) => line.startsWith('+') && !line.startsWith('+++'))
-      .map((line) => line.slice(1))
-      .join('\n')
-    const helper = additions.match(
-      /function completeTerminalMessage\(message, completed\) \{[\s\S]*?^\}/m
+    // rc.4 ships the recovery in the package. The desktop patch only splits 401 and 403.
+    const source = await readFile(
+      'node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js',
+      'utf8'
+    )
+    const helper = source.match(
+      /function completeTerminalMessage\(message, completed\) \{[\s\S]*?\n\}/
     )?.[0]
 
     expect(helper).toBeDefined()
@@ -86,9 +100,7 @@ describe('provider error classification patches', () => {
     })
     const valid = { ...malformed, content: [] }
     expect(completeTerminalMessage(valid, completed)).toBe(valid)
-    expect(patch).toContain(
-      '+			const message = completeTerminalMessage(event.message, completed);'
-    )
-    expect(patch).toContain('+				replayState: toPiReplayState(message, requestedModel)')
+    expect(source).toContain('const message = completeTerminalMessage(event.message, completed);')
+    expect(source).toContain('replayState: toPiReplayState(message, requestedModel, prefixDigest)')
   })
 })

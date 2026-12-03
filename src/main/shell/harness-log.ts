@@ -1,0 +1,150 @@
+import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs'
+import { dirname } from 'node:path'
+import { redactHostOutput } from './backend/host-process'
+
+const RECENT_LINE_LIMIT = 200
+/** Stay under the crash-upload line cap after the file timestamp is prepended. */
+const DIAGNOSTIC_LINE_LIMIT = 1800
+/** Bound pending partial lines without newlines so progress or binary noise stays bounded in RAM. */
+export const PARTIAL_LINE_LIMIT = 4096
+/** Trailing fragment that could start a `[?&]token=` query parameter across chunk cuts. */
+const TRAILING_TOKEN_PREFIX = /[?&](?:t(?:o(?:k(?:e(?:n=?)?)?)?)?)?$/u
+/** Open `[?&]token=<value>` continuing across the end of an incrementally flushed slice. */
+const TRAILING_OPEN_TOKEN = /[?&]token=[^&\s]+$/u
+
+/**
+ * Append-only harness.log used by crash upload and the existing log parsers.
+ * File lines carry a timestamp. The in-memory copy stays unstamped because
+ * recovery matches the original text, including `[stdout] `, `[stderr] ` and
+ * `[desktop] starting `.
+ */
+export class HarnessLog {
+  private stream: WriteStream | undefined
+  private launchClock: number | undefined
+  private readonly recent: string[] = []
+  private readonly remainders: { stdout: string, stderr: string } = { stdout: '', stderr: '' }
+  private readonly redactingToken: { stdout: boolean, stderr: boolean } = { stdout: false, stderr: false }
+
+  constructor(private readonly path: string) {}
+
+  recentLines(): readonly string[] {
+    return [...this.recent]
+  }
+
+  beginLaunch(reason: string): void {
+    this.launchClock = Date.now()
+    this.note(`\n[desktop] launch requested (${reason})`)
+  }
+
+  note(line: string): void {
+    if (line.length === 0) return
+    this.writeLine(line)
+  }
+
+  /**
+   * Append the Host IPC diagnostic. Fatal IPC can arrive before the child
+   * closes, so this text is not waiting on stderr.
+   */
+  noteHostDiagnostic(text: string): void {
+    const redacted = redactHostOutput(text)
+    if (redacted.trim().length === 0) return
+    this.note('[desktop] host diagnostic:')
+    for (const raw of redacted.split(/\r?\n/)) {
+      if (raw.length === 0) continue
+      for (let offset = 0; offset < raw.length; offset += DIAGNOSTIC_LINE_LIMIT) {
+        this.note(`[desktop] ${raw.slice(offset, offset + DIAGNOSTIC_LINE_LIMIT)}`)
+      }
+    }
+  }
+
+  writeProcessOutput(source: 'stdout' | 'stderr', chunk: string): void {
+    if (chunk.length === 0) return
+    const combined = `${this.remainders[source]}${chunk}`
+    const parts = combined.split(/\r\n|\r|\n/)
+    const trailing = parts.pop() ?? ''
+    for (const part of parts) {
+      const start = this.skipRedactedTokenTail(source, part, 0)
+      // A `\r` or `\n` terminator is whitespace, which always ends any open token match.
+      this.redactingToken[source] = false
+      const line = start === 0 ? part : part.slice(start)
+      if (line.length === 0) continue
+      this.writeLine(`[${source}] ${redactHostOutput(line)}`)
+    }
+    this.bufferPartialLine(source, trailing)
+  }
+
+  /** Write a trailing partial line that has not yet ended with a newline. */
+  finishProcessOutput(): void {
+    for (const source of ['stdout', 'stderr'] as const) {
+      const line = this.remainders[source]
+      this.remainders[source] = ''
+      this.redactingToken[source] = false
+      if (line.length === 0) continue
+      this.writeLine(`[${source}] ${redactHostOutput(line)}`)
+    }
+  }
+
+  private bufferPartialLine(source: 'stdout' | 'stderr', text: string): void {
+    let offset = this.skipRedactedTokenTail(source, text, 0)
+    while (text.length - offset > PARTIAL_LINE_LIMIT) {
+      const limit = offset + PARTIAL_LINE_LIMIT
+      const rawPiece = text.slice(offset, limit)
+      const prefixMatch = TRAILING_TOKEN_PREFIX.exec(rawPiece)
+      const cut = prefixMatch === null || prefixMatch.index === 0 ? limit : offset + prefixMatch.index
+      const piece = text.slice(offset, cut)
+      this.writeLine(`[${source}] ${redactHostOutput(piece)}`)
+      if (TRAILING_OPEN_TOKEN.test(piece)) this.redactingToken[source] = true
+      offset = this.skipRedactedTokenTail(source, text, cut)
+    }
+    this.remainders[source] = offset === 0 ? text : text.slice(offset)
+  }
+
+  private skipRedactedTokenTail(source: 'stdout' | 'stderr', text: string, offset: number): number {
+    if (!this.redactingToken[source]) return offset
+    const rest = offset === 0 ? text : text.slice(offset)
+    const end = rest.search(/[&\s]/u)
+    if (end === -1) return text.length
+    this.redactingToken[source] = false
+    return offset + end
+  }
+
+  /**
+   * Wait until the bytes already passed to the stream are handed to the OS.
+   * Crash upload reads the file only after this resolves.
+   */
+  flush(): Promise<void> {
+    const stream = this.stream
+    if (stream?.errored) return Promise.reject(stream.errored)
+    if (!stream || stream.destroyed || stream.writableEnded) return Promise.resolve()
+    return new Promise((resolve, reject) => {
+      stream.write('', error => { if (error) reject(error); else resolve() })
+    })
+  }
+
+  private writeLine(line: string): void {
+    this.recent.push(line)
+    if (this.recent.length > RECENT_LINE_LIMIT) this.recent.splice(0, this.recent.length - RECENT_LINE_LIMIT)
+    this.ensureStream()
+    this.stream?.write(`${this.stamp(line)}\n`)
+  }
+
+  private stamp(line: string): string {
+    const elapsed = this.launchClock === undefined ? '' : `+${String(Date.now() - this.launchClock).padStart(5, '0')}ms `
+    const prefix = `[${new Date().toISOString()}] ${elapsed}`
+    return line.startsWith('\n') ? `\n${prefix}${line.slice(1)}` : `${prefix}${line}`
+  }
+
+  private ensureStream(): void {
+    if (this.stream) return
+    try {
+      mkdirSync(dirname(this.path), { recursive: true })
+      const stream = createWriteStream(this.path, { flags: 'a' })
+      stream.on('error', (error: NodeJS.ErrnoException) => {
+        console.warn('[desktop] Harness log write failed:', error.code ?? 'UNKNOWN')
+      })
+      this.stream = stream
+    } catch (error) {
+      console.warn('[desktop] Harness log could not be opened', error instanceof Error ? error.name : 'unknown')
+    }
+  }
+}

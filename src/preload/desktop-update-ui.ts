@@ -1,4 +1,5 @@
 import { desktopLocale } from '../shared/desktop-locale'
+import { preloadProductName } from './product-name'
 import { updateText } from '../shared/desktop-update-messages'
 import { renderUpdateNotes } from './update-notes-view'
 import { popupReleaseNotes } from '../shared/update-release-notes'
@@ -17,7 +18,8 @@ import {
   type UpdateLocale
 } from './update-view'
 import brandMark from '../../build/brand-mark.svg?raw'
-const t = (key: Parameters<typeof updateText>[1], values: Readonly<Record<string, string | number>> = {}) => updateText(locale, key, values)
+import { watchWorkbenchNoticePriority } from './workbench-notice-priority'
+const t = (key: Parameters<typeof updateText>[1], values: Readonly<Record<string, string | number>> = {}) => updateText(locale, key, { app: preloadProductName(process.argv), ...values })
 const ROOT_ID = 'dsh-desktop-update-root'
 let locale: UpdateLocale = 'en'
 let detailOpen = false
@@ -48,6 +50,8 @@ let aboutOpen = false
 let aboutInfo: AboutInfo | null = null
 let receivedStatusEvent = false
 let themeObserver: MutationObserver | undefined
+let workbenchNoticeActive = false
+let stopNoticePriorityWatch: (() => void) | undefined
 
 export function desktopUpdateOverlayOpen(): boolean {
   return aboutOpen || Boolean(detailOpen && host?.style.display === 'block')
@@ -134,6 +138,9 @@ function render(): void {
   if (!host || !content || !currentStatus) return
 
   if (
+    // Defer only passive release offers. Manual checks, active downloads and
+    // actionable update errors must remain available while a workbench is broken.
+    (workbenchNoticeActive && !detailOpen && !currentStatus.manual && currentStatus.phase === 'available') ||
     (!shouldShowUpdate(currentStatus, detailOpen) && !(detailOpen && currentStatus.phase === 'error')) ||
     (currentStatus.manual && currentStatus.presentationId !== undefined && currentStatus.presentationId === dismissedPresentationId) ||
     isUpdateDismissed(currentStatus, dismissedVersion, dismissedTransientPhase)
@@ -185,7 +192,7 @@ function render(): void {
   const headline = updateHeadline(status, locale)
   const body = element('div', 'body')
   const title = element('p', 'title')
-  title.textContent = installing ? t('restarting') : status.phase === 'up-to-date' ? `DSH Desktop v${status.currentVersion}` : headline.title
+  title.textContent = installing ? t('restarting') : status.phase === 'up-to-date' ? `${preloadProductName(process.argv)} v${status.currentVersion}` : headline.title
   body.appendChild(title)
   row.appendChild(body)
 
@@ -382,7 +389,7 @@ function renderAbout(): void {
 
   aboutHost.style.display = 'flex'
   const info = aboutInfo
-  const a = (key: Parameters<typeof updateText>[1]) => updateText(info.locale, key)
+  const a = (key: Parameters<typeof updateText>[1]) => updateText(info.locale, key, { app: preloadProductName(process.argv) })
   const currentVer = info.desktopVersion
 
   let overlay = aboutShadow.querySelector('.about-overlay') as HTMLElement | null
@@ -430,7 +437,7 @@ function renderAbout(): void {
   header.appendChild(switcher)
   card.appendChild(header)
   const title = element('h2', 'about-title')
-  title.textContent = 'DSH Desktop'
+  title.textContent = preloadProductName(process.argv)
   card.appendChild(title)
   const version = element('p', 'about-line')
   version.textContent = `v${info.desktopVersion} (${a('bundled')} Harness ${info.harnessVersion ?? a('unknown')}`
@@ -777,6 +784,7 @@ function stopDesktopThemeWatch(): void {
 
 window.addEventListener('unload', () => {
   stopDesktopThemeWatch()
+  stopNoticePriorityWatch?.()
   window.removeEventListener('pointerdown', onOutsidePointer)
   window.removeEventListener('keydown', onKeydown)
   ipcRenderer.removeListener('updates:status-changed', onUpdateStatus)
@@ -796,4 +804,9 @@ export function mountDesktopUpdateUi(): void {
   mount()
   mountAbout()
   watchDesktopTheme()
+  stopNoticePriorityWatch?.()
+  stopNoticePriorityWatch = watchWorkbenchNoticePriority(document, active => {
+    workbenchNoticeActive = active
+    render()
+  })
 }

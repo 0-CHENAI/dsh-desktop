@@ -56,8 +56,8 @@ it.each(['win32', 'linux'])('uses the caption layout without changing the %s pla
 it('provides a stable toggle marker and seats the wide Windows toggle in its toolbar', () => {
   const sidebar = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-sidebar/lib/client.js', 'utf8')
   const preload = readFileSync('src/preload/windows-titlebar.ts', 'utf8')
-  expect(sidebar.match(/"data-dsh-sidebar-toggle": ""/g)).toHaveLength(1)
+  expect(sidebar.match(/"data-dsh-sidebar-toggle":\s*(?:""|``)/g)).toHaveLength(1)
   expect(preload).toContain('[data-dsh-sidebar-toggle]')
   expect(preload).toContain('position: fixed !important')
-  expect(sidebar).toContain('toggleSidebar();')
+  expect(sidebar).toMatch(/toggleSidebar\(\)/)
 })

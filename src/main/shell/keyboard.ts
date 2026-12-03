@@ -26,6 +26,7 @@ interface ShortcutContents {
   mainFrame: ShortcutFrame
   focusedFrame: ShortcutFrame | null
   isDestroyed(): boolean
+  reload(): void
   setIgnoreMenuShortcuts(ignore: boolean): void
   send(channel: string, payload: unknown): void
   focus(): void
@@ -85,6 +86,7 @@ export function installDesktopShortcuts(
     window.webContents.send(DESKTOP_IPC.shortcutsInput, { kind: 'menu', commandId: 'page.close', revision })
   }
   let keys = new Set<string>()
+  let pageRefreshKey: string | undefined
   const publish = (snapshot: ShortcutConfigSnapshot): void => {
     const wasEnabled = revision !== undefined
     const previousAccelerator = closeAccelerator()
@@ -92,6 +94,10 @@ export function installDesktopShortcuts(
     const rows = snapshot.status === 'loading' ? [] : effectiveShortcuts(definitions, snapshot.document, 'desktop', platform)
     keys = new Set(rows.flatMap(row => row.binding !== null && row.issue === null && row.conflicts.length === 0
       ? [bindingKey(row.binding)] : []))
+    const refresh = rows.find(row => row.id === 'page.refresh')
+    pageRefreshKey = refresh?.binding != null && refresh.issue === null && refresh.conflicts.length === 0
+      ? bindingKey(refresh.binding)
+      : undefined
     const close = rows.find(row => row.id === 'page.close')
     closeBinding = close?.issue === null && close.conflicts.length === 0 ? close.binding : null
     if (wasEnabled !== (revision !== undefined) || previousAccelerator !== closeAccelerator()) updateMenu()
@@ -166,8 +172,19 @@ export function installDesktopShortcuts(
         contents.setIgnoreMenuShortcuts(true)
         return
       }
-      if (window !== getWindow() || !window.isFocused() || !window.isEnabled() || revision === undefined
+      if (window !== getWindow() || !window.isFocused() || !window.isEnabled()
         || (guestName !== undefined && contents.isFocused?.() !== true)) {
+        contents.setIgnoreMenuShortcuts(false)
+        held.clear()
+        consumed.clear()
+        return
+      }
+      if (revision === undefined) {
+        if (!recording && isApplicationReloadChord(platform, input)) {
+          event.preventDefault()
+          if (!contents.isDestroyed()) contents.reload()
+          return
+        }
         contents.setIgnoreMenuShortcuts(false)
         held.clear()
         consumed.clear()
@@ -176,13 +193,36 @@ export function installDesktopShortcuts(
       const modifiers = (['control', 'alt', 'shift', 'meta'] as const).filter(modifier => input[modifier])
       const key = bindingKey({ code: input.code, modifiers })
       const match = keys.has(key)
+      const frame = contents.focusedFrame
+      const twoKeyMatch = (() => {
+        if (!scopedDesktop || frame === null || frame !== inputFrame || inputRevision !== revision) return false
+        const codes: [string, ...string[]] = [input.code, ...[...held].filter(value => value !== input.code)]
+        if (codes.length !== 2) return false
+        codes.sort()
+        const pairKey = bindingKey({ code: codes[0], secondCode: codes[1], modifiers })
+        return keys.has(pairKey) && pairKey !== pageRefreshKey
+      })()
       const menuMatch = closeBinding !== null && closeBinding.secondCode === undefined && modifiers.join('+') === closeBinding.modifiers.join('+')
         && input.key.toUpperCase() === (closeBinding.code.startsWith('Key') ? closeBinding.code.slice(3) : input.code === closeBinding.code ? input.key.toUpperCase() : '')
-      contents.setIgnoreMenuShortcuts(recording || match || menuMatch)
-      const frame = contents.focusedFrame
+      contents.setIgnoreMenuShortcuts(recording || match || twoKeyMatch || menuMatch)
       const composing = input.isComposing || input.key === 'Dead' || deadKey || input.modifiers.includes('altgr')
       if (input.type === 'keyDown') deadKey = input.key === 'Dead'
-      if (recording || composing || frame === null) {
+      if (recording || composing) {
+        held.clear()
+        consumed.clear()
+        return
+      }
+      // The View item shows this chord and reloads when clicked. Hidden menu bars
+      // never receive Ctrl+R, and on macOS the focused page takes Command+R before
+      // the menu accelerator runs. page.refresh is registered on the same chord and
+      // only refreshes a focused sidebar pane, so it would otherwise swallow the key.
+      // Explicitly configured two-key bindings that end on KeyR keep precedence.
+      if (!twoKeyMatch && (!match || key === pageRefreshKey) && isApplicationReloadChord(platform, input)) {
+        event.preventDefault()
+        if (!contents.isDestroyed()) contents.reload()
+        return
+      }
+      if (frame === null) {
         held.clear()
         consumed.clear()
         return
@@ -328,6 +368,31 @@ export function installDesktopShortcuts(
       ]) ipcMain.removeHandler(channel)
     }
   }
+}
+
+/**
+ * Command+R on macOS, Ctrl+R on Windows and Linux.
+ * The View menu shows the chord and reloads when that item is clicked.
+ * The key still has to be handled here. A hidden menu bar never receives
+ * Ctrl+R. On macOS the focused page takes Command+R before the reload
+ * accelerator runs, so the menu role's click does not fire from the key.
+ * Shift stays out: Command+Shift+R / Ctrl+Shift+R restarts the Host.
+ */
+export function isApplicationReloadChord(platform: ShortcutPlatform, input: {
+  type: string
+  code: string
+  control: boolean
+  alt: boolean
+  shift: boolean
+  meta: boolean
+  isAutoRepeat?: boolean
+  isComposing?: boolean
+}): boolean {
+  if (input.type !== 'keyDown' || input.isAutoRepeat === true || input.isComposing === true) return false
+  if (input.code !== 'KeyR' || input.alt || input.shift) return false
+  if (platform === 'macos') return input.meta && !input.control
+  if (platform === 'windows' || platform === 'linux') return input.control && !input.meta
+  return false
 }
 
 /** The protocol brands the accepted revision string. Callers already require a string. */

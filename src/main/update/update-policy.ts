@@ -1,3 +1,5 @@
+import { desktopPlatformAdapter } from '../../shared/desktop-platform'
+
 export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1_000
 export const UPDATE_STARTUP_DELAY_MS = 15_000
 export const UPDATE_STARTUP_JITTER_MS = 15_000
@@ -8,7 +10,8 @@ export function supportsAutoUpdates(
   platform: NodeJS.Platform,
   macOSInstallEligible = true
 ): boolean {
-  return isPackaged && (platform === 'win32' || (platform === 'darwin' && macOSInstallEligible))
+  if (!isPackaged || desktopPlatformAdapter(platform)?.officialUpdates !== true) return false
+  return platform !== 'darwin' || macOSInstallEligible
 }
 
 export function shouldCheckAfterResume(lastCheckedAt: number, now = Date.now()): boolean {

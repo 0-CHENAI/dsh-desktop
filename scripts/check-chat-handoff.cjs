@@ -32,7 +32,7 @@ if (!process.versions.electron) {
     format: 'iife', write: false, outfile: join(output, 'fixture.js'), loader: { '.woff2': 'dataurl', '.woff': 'dataurl', '.ttf': 'dataurl' } })
   const js = bundle.outputFiles.find(file => file.path.endsWith('.js')).text
   const css = readdirSync(assets).filter(name => name.endsWith('.css')).map(name => readFileSync(join(assets, name), 'utf8')).join('\n')
-  const chat = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-chat/lib/client.js', 'utf8').replace('exports.EMPTY_CHAT_SNAPSHOT =',
+  const chat = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-chat/lib/client.js', 'utf8').replace(/exports\.EMPTY_CHAT_SNAPSHOT\s*=/,
     'exports.__test = {ChatSnapshotBuilder, assistantDefinition, initialState, updateChunk, settleMessage, projectAssistant, ChatNodeSeat, AssistantNodeView, TurnProcessNodeView, zh}; exports.EMPTY_CHAT_SNAPSHOT =')
   let win
   app.on('window-all-closed', () => {})

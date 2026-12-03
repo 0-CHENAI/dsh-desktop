@@ -62,7 +62,14 @@ describe('workspace session unread markers', () => {
 
 it('marks search results read while preserving search exit and reveal navigation', async () => {
   const source = await readFile(new URL('../node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js', import.meta.url), 'utf8')
-  const search = source.match(/const openSearchResult = \(sessionId\) => \{[\s\S]*?\n\t\t\t\};/)![0]
+  const match = source.match(/const openSearchResult\s*=\s*\(?sessionId\)?\s*=>\s*\{/)!
+  let depth = 0
+  let end = source.indexOf('{', match.index!)
+  for (; end < source.length; end += 1) {
+    if (source[end] === '{') depth += 1
+    else if (source[end] === '}' && --depth === 0) break
+  }
+  const search = source.slice(match.index!, end + 1)
   const calls: unknown[][] = []
   const handler = new Function('actions', 'open', 'archivedSessionIds', 'notifyArchivedNotOpenable', 'setRevealSessionId', 'setQuery', 'changeSearchExpanded', `${search}\nreturn openSearchResult;`)(
     { markSessionRead: (id: string) => calls.push(['read', id]) },
@@ -78,8 +85,8 @@ it('marks search results read while preserving search exit and reveal navigation
 
 it('maps every workspace browser class to a shipped CSS selector or animation', async () => {
   const source = await readFile(new URL('../node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js', import.meta.url), 'utf8')
-  const map = source.match(/var WorkspaceBrowser_module_css_default = \{([\s\S]*?)\n\s*\};/)![1]!
-  const classes = [...map.matchAll(/"[^"]+": "([^"]+)"/g)].map(match => match[1]!)
+  const map = source.match(/var WorkspaceBrowser_module_css_default\s*=\s*\{([^}]+)\}/)![1]!
+  const classes = [...map.matchAll(/"[^"]+":\s*["`]([^"`]+)["`]/g)].map(match => match[1]!)
   expect(classes.length).toBeGreaterThan(20)
   const missing = classes.filter(name => !source.includes(`.${name}`) && !source.includes(`@keyframes ${name}`))
   expect(missing).toEqual([])

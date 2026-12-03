@@ -42,13 +42,14 @@ export function windowsMenuTemplate(
   name: WindowsMenuName,
   locale: string,
   zoomFactor: number,
-  actions: WindowsMenuActions
+  actions: WindowsMenuActions,
+  appName = 'DSH Desktop'
 ): MenuItemConstructorOptions[] {
   const text = desktopMenuMessages(locale)
   if (name === 'main') {
     return [
-      { label: text.application, submenu: windowsMenuTemplate('application', locale, zoomFactor, actions) },
-      { label: text.edit, submenu: windowsMenuTemplate('edit', locale, zoomFactor, actions) }
+      { label: text.application, submenu: windowsMenuTemplate('application', locale, zoomFactor, actions, appName) },
+      { label: text.edit, submenu: windowsMenuTemplate('edit', locale, zoomFactor, actions, appName) }
     ]
   }
   const command = (
@@ -108,7 +109,7 @@ export function windowsMenuTemplate(
     },
     { type: 'separator' },
     command('check-for-updates', text.update, 'Ctrl+U'),
-    command('about', text.about),
+    command('about', text.about.replace('{app}', () => appName)),
     { type: 'separator' },
     command('quit', text.exit)
   ]
