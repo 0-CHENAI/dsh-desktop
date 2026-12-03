@@ -60,14 +60,14 @@ describe('desktop stability session', () => {
     expect(disabled).toBe(true)
   })
 
-  it('hides a Windows window that is closed without quitting, and leaves a real quit alone', async () => {
+  it.each(['darwin', 'win32'] as const)('hides a %s window that is closed without quitting, and leaves a real quit alone', platform => {
     const events = new EventEmitter()
     let hidden = false
     let quitting = false
     attachBackgroundClose({
       on: (event, listener) => { events.on(event, listener) },
       hide: () => { hidden = true }
-    }, { platform: 'win32', quitting: () => quitting })
+    }, { platform, quitting: () => quitting })
     const close = { preventDefault: vi.fn() }
     events.emit('close', close)
     expect(close.preventDefault).toHaveBeenCalledOnce()
@@ -78,6 +78,21 @@ describe('desktop stability session', () => {
     events.emit('close', quittingClose)
     expect(quittingClose.preventDefault).not.toHaveBeenCalled()
     expect(hidden).toBe(false)
+  })
+
+  it('allows true close during early quit and web-import prompt before startup finishes', async () => {
+    const { readFile } = await import('node:fs/promises')
+    const source = await readFile(join(import.meta.dirname, '../../src/main/shell/app.ts'), 'utf8')
+    const activateIndex = source.indexOf("app.on('activate'")
+    const importIndex = source.indexOf('offerWebHomeImport(')
+    const earlyQuitIndex = source.indexOf("app.on('before-quit', onEarlyQuit)")
+    const removeEarlyQuitIndex = source.indexOf("app.removeListener('before-quit', onEarlyQuit)")
+    expect(activateIndex).toBeGreaterThan(0)
+    expect(importIndex).toBeGreaterThan(activateIndex)
+    expect(earlyQuitIndex).toBeGreaterThan(0)
+    expect(earlyQuitIndex).toBeLessThan(importIndex)
+    expect(removeEarlyQuitIndex).toBeGreaterThan(importIndex)
+    expect(source).toContain('quitting: () => quitting || earlyQuitRequested || importPromptActive || stability.isQuitting()')
   })
 
   it('asks the user to quit after the GPU process runs out of memory', async () => {

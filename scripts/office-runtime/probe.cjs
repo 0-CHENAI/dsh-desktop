@@ -12,7 +12,7 @@ async function confinedRuntime(resources) {
   return require('node:fs/promises').realpath(join(resources, 'office-runtime'))
 }
 
-async function probe(appRoot, resources) {
+async function probe(appRoot, resources, diagnosticsDir) {
   const host = createRequire(join(appRoot, 'package.json'))
   const load = name => import(pathToFileURL(host.resolve(name)).href)
   const { Context } = await load('@deepseek-ai/cordis')
@@ -64,7 +64,7 @@ async function probe(appRoot, resources) {
     assert(dependencies.python.startsWith(join(resources, 'office-runtime')))
     assert.equal(dependencies.node, undefined)
     // Exercise the fixed editor from app.asar on the installed Python and actual file sandbox.
-    const { mkdtemp, realpath, writeFile, rm } = require('node:fs/promises')
+    const { cp, mkdtemp, realpath, writeFile, rm } = require('node:fs/promises')
     const { tmpdir } = require('node:os')
     const scratch = await realpath(await mkdtemp(join(tmpdir(), 'packaged-docx-layout-')))
     const nativeFibers = []
@@ -82,6 +82,11 @@ async function probe(appRoot, resources) {
       const verified = await workflow.run('validate', { path: 'notice.docx' }, exec)
       assert(verified.checks.includes('paragraph-and-run-styles'))
       console.log('Packaged native Word template editor, embedded-font retention and layout validation passed')
+    } catch (error) {
+      if (diagnosticsDir) {
+        await cp(scratch, join(diagnosticsDir, 'word-probe'), { recursive: true, force: true }).catch(() => undefined)
+      }
+      throw error
     } finally {
       for (const fiber of nativeFibers.reverse()) await fiber.dispose()
       await rm(scratch, { recursive: true, force: true })
@@ -94,7 +99,7 @@ async function probe(appRoot, resources) {
 module.exports = { confinedRuntime }
 
 if (require.main === module) {
-  probe(process.argv[2], process.argv[3]).catch(error => {
+  probe(process.argv[2], process.argv[3], process.argv[4]).catch(error => {
     console.error(error)
     process.exitCode = 1
   })
