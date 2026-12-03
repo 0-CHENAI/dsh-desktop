@@ -298,6 +298,8 @@ export async function checkForUpdates(manual = false, source: UpdateStatus['sour
         return
       }
     } catch (error) {
+      // A synchronous failure must release the lock after its promise is assigned.
+      await Promise.resolve()
       transition({ type: 'error', message: errorMessage(error) })
     } finally {
       checkPromise = undefined
@@ -394,6 +396,7 @@ async function installSpecificVersionOwned(version: unknown, owner?: symbol): Pr
         transition({ type: 'error', message: '在更新源未找到该版本' })
       }
     } catch (error) {
+      await Promise.resolve()
       transition({ type: 'error', message: errorMessage(error) })
     } finally {
       checkPromise = undefined
@@ -510,7 +513,7 @@ function configureUpdater(): void {
       transition({ type: 'error', message: 'Update archive does not match the selected version' })
       return
     }
-    if (!shouldOfferUpdate(info.version, currentSkippedVersion(), manualCheck)) {
+    if (!shouldOfferUpdate(info.version, currentSkippedVersion(), manualCheck || manualCheckRequested)) {
       console.info('[updater] skipping', info.version, 'at the user’s request')
       transition({ type: 'reset' })
       return
