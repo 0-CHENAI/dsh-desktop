@@ -1,4 +1,8 @@
+const DRAG_ATTRIBUTE = 'data-window-drag'
 const RECALL_ATTRIBUTE = 'data-window-drag-recall'
+const MAX_SCAN_DEPTH = 3
+const MAX_CHILDREN_PER_LEVEL = 8
+const MAX_VISITED_NODES = 32
 
 type FrameHandle = number
 
@@ -6,7 +10,7 @@ interface FrameTarget {
   hasAttribute(name: string): boolean
   setAttribute(name: string, value: string): void
   removeAttribute(name: string): void
-  querySelectorAll(selector: string): Iterable<FrameTarget>
+  readonly children?: ArrayLike<FrameTarget>
   isConnected?: boolean
 }
 
@@ -30,24 +34,46 @@ export function installScrollDragRegionRefresh(
 ): () => void {
   let outerFrame: FrameHandle | undefined
   let innerFrame: FrameHandle | undefined
-  const pending = new Set<FrameTarget>()
+  let clearFrame: FrameHandle | undefined
+  const pendingScrollers = new Set<FrameTarget>()
+  let activeBatch: FrameTarget[] = []
+
+  const clearActiveBatch = (): void => {
+    if (clearFrame !== undefined) {
+      cancelFrame(clearFrame)
+      clearFrame = undefined
+    }
+    for (const element of activeBatch) element.removeAttribute(RECALL_ATTRIBUTE)
+    activeBatch = []
+  }
 
   const recall = (): void => {
     innerFrame = undefined
-    const batch = [...pending].filter(element => element.isConnected !== false)
-    pending.clear()
-    for (const element of batch) element.setAttribute(RECALL_ATTRIBUTE, '')
-    scheduleFrame(() => {
-      for (const element of batch) element.removeAttribute(RECALL_ATTRIBUTE)
+    const scrollers = [...pendingScrollers]
+    pendingScrollers.clear()
+    const batch = new Set<FrameTarget>()
+    for (const scroller of scrollers) {
+      if (scroller.isConnected === false) continue
+      for (const host of boundedDragHosts(scroller)) {
+        if (host.isConnected !== false) batch.add(host)
+      }
+    }
+    if (batch.size === 0) return
+    clearActiveBatch()
+    activeBatch = [...batch]
+    for (const element of activeBatch) element.setAttribute(RECALL_ATTRIBUTE, '')
+    clearFrame = scheduleFrame(() => {
+      clearFrame = undefined
+      const toClear = activeBatch
+      activeBatch = []
+      for (const element of toClear) element.removeAttribute(RECALL_ATTRIBUTE)
     })
   }
 
   const onScroll = (event: Event): void => {
     const scroller = asFrameTarget(event.target)
     if (scroller === undefined) return
-    const hosts = dragHosts(scroller)
-    if (hosts.length === 0) return
-    for (const host of hosts) pending.add(host)
+    pendingScrollers.add(scroller)
     if (outerFrame !== undefined) cancelFrame(outerFrame)
     if (innerFrame !== undefined) cancelFrame(innerFrame)
     innerFrame = undefined
@@ -62,21 +88,49 @@ export function installScrollDragRegionRefresh(
     document.removeEventListener('scroll', onScroll, true)
     if (outerFrame !== undefined) cancelFrame(outerFrame)
     if (innerFrame !== undefined) cancelFrame(innerFrame)
-    for (const element of pending) element.removeAttribute(RECALL_ATTRIBUTE)
-    pending.clear()
+    outerFrame = undefined
+    innerFrame = undefined
+    pendingScrollers.clear()
+    clearActiveBatch()
   }
 }
 
-function dragHosts(scroller: FrameTarget): FrameTarget[] {
+/**
+ * Sticky drag headers live at the top of their scrolling shell, never deep
+ * inside a long conversation list. Bound discovery with a shallow breadth-first
+ * walk so scroll refresh cost stays O(1) regardless of conversation length.
+ */
+function boundedDragHosts(scroller: FrameTarget): FrameTarget[] {
   const hosts: FrameTarget[] = []
-  if (scroller.hasAttribute('data-window-drag')) hosts.push(scroller)
-  for (const node of scroller.querySelectorAll('[data-window-drag]')) hosts.push(node)
+  const queue: Array<{ node: FrameTarget; depth: number }> = [{ node: scroller, depth: 0 }]
+  let cursor = 0
+  while (cursor < queue.length && cursor < MAX_VISITED_NODES) {
+    const current = queue[cursor]
+    cursor += 1
+    if (current === undefined) break
+    if (current.node.hasAttribute(DRAG_ATTRIBUTE)) {
+      hosts.push(current.node)
+      continue
+    }
+    if (current.depth >= MAX_SCAN_DEPTH) continue
+    const children = current.node.children
+    if (children === undefined) continue
+    const limit = Math.min(children.length, MAX_CHILDREN_PER_LEVEL)
+    for (let index = 0; index < limit && queue.length < MAX_VISITED_NODES; index += 1) {
+      const child = children[index]
+      if (child !== undefined) queue.push({ node: child, depth: current.depth + 1 })
+    }
+  }
   return hosts
 }
 
 function asFrameTarget(value: EventTarget | null): FrameTarget | undefined {
   if (value === null || typeof value !== 'object') return undefined
   const target = value as Partial<FrameTarget>
-  if (typeof target.hasAttribute !== 'function' || typeof target.querySelectorAll !== 'function') return undefined
+  if (
+    typeof target.hasAttribute !== 'function'
+    || typeof target.setAttribute !== 'function'
+    || typeof target.removeAttribute !== 'function'
+  ) return undefined
   return target as FrameTarget
 }

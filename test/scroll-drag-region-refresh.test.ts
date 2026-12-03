@@ -124,4 +124,67 @@ describe('installScrollDragRegionRefresh', () => {
     frames.flush()
     expect(header.hasAttribute('data-window-drag-recall')).toBe(false)
   })
+
+  it('defers drag-host discovery until scroll settles and bounds scans on long conversations', () => {
+    const frames = frameQueue()
+    const page = scrollableDocument()
+    let attributeChecks = 0
+    let queryCalls = 0
+    class CountingElement extends FakeElement {
+      override hasAttribute(name: string): boolean {
+        if (name === 'data-window-drag') attributeChecks += 1
+        return super.hasAttribute(name)
+      }
+
+      override querySelectorAll(selector: string): FakeElement[] {
+        queryCalls += 1
+        return super.querySelectorAll(selector)
+      }
+    }
+
+    const scroller = new CountingElement('conversation-scroll')
+    const messages = new CountingElement('messages')
+    scroller.append(messages)
+    for (let index = 0; index < 2000; index += 1) {
+      messages.append(new CountingElement(`msg-${String(index)}`))
+    }
+    installScrollDragRegionRefresh(page.document, frames.schedule, frames.cancel)
+
+    // Synchronous scroll events must not scan descendants.
+    page.emit(scroller)
+    page.emit(scroller)
+    page.emit(scroller)
+    expect(queryCalls).toBe(0)
+    expect(attributeChecks).toBe(0)
+
+    // Settled discovery stays O(1) instead of scanning all 2000 message nodes.
+    frames.flush()
+    frames.flush()
+    expect(queryCalls).toBe(0)
+    expect(attributeChecks).toBeGreaterThan(0)
+    expect(attributeChecks).toBeLessThanOrEqual(32)
+  })
+
+  it('finds a nested sticky header beside a large list and clears active recall on dispose', () => {
+    const frames = frameQueue()
+    const page = scrollableDocument()
+    const scroller = new FakeElement('panel-scroll')
+    const list = new FakeElement('list')
+    for (let index = 0; index < 500; index += 1) list.append(new FakeElement(`item-${String(index)}`))
+    const headerBar = new FakeElement('header-bar')
+    const header = new FakeElement('header')
+    header.setAttribute('data-window-drag', '')
+    headerBar.append(header)
+    scroller.append(list)
+    scroller.append(headerBar)
+
+    const dispose = installScrollDragRegionRefresh(page.document, frames.schedule, frames.cancel)
+    page.emit(scroller)
+    frames.flush()
+    frames.flush()
+    expect(header.hasAttribute('data-window-drag-recall')).toBe(true)
+
+    dispose()
+    expect(header.hasAttribute('data-window-drag-recall')).toBe(false)
+  })
 })
