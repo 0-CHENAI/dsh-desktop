@@ -50,6 +50,21 @@ describe('provider error classification patches', () => {
       expect(patch).toContain(
         'The model provider denied this request. Check your account permissions, region, or model access.'
       )
+      for (const suffix of ['server', 'transport', 'timeout', 'invalid', 'rateLimit', 'unknown']) {
+        expect(patch).toContain(`"${prefix}.failure.${suffix}"`)
+      }
+      expect(patch).toContain('模型服务暂时不可用，请稍后重试。')
+      expect(patch).toContain('The model service is temporarily unavailable. Please retry later.')
+      expect(patch).toContain('连接模型服务时中断，请检查网络后重试。')
+      expect(patch).toContain('The connection to the model service was interrupted. Check your network and retry.')
+      expect(patch).toContain('模型请求超时，请稍后重试。')
+      expect(patch).toContain('The model request timed out. Please retry later.')
+      expect(patch).toContain('模型服务拒绝了请求参数，请检查模型设置或附件。')
+      expect(patch).toContain('The model service rejected the request. Check the model settings or attachments.')
+      expect(patch).toContain('请求过于频繁，请稍后重试。')
+      expect(patch).toContain('Too many requests. Please retry later.')
+      expect(patch).toContain('模型服务返回未知错误；若问题持续，请检查服务商状态。可尝试重新发送。')
+      expect(patch).toContain('The model service returned an unknown error. Check provider status if it persists, or try sending again.')
     }
   })
 

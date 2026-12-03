@@ -9,16 +9,25 @@ import { expect, it, vi } from 'vitest'
 it('portals the installed model tooltip out of clipped rows and cleans it on scroll and unmount', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const source = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-settings-models/lib/client.js', 'utf8')
-    .replace(/exports\.apply\s*=\s*apply;/, 'exports.toggle = ModelImageInputToggle; exports.apply = apply;')
+    .replace(/exports\.apply\s*=\s*apply;/, 'exports.toggle = ModelImageInputToggle; exports.styles = ModelsSection_module_css_default; exports.apply = apply;')
   let Toggle
+  let styles
   const vendors = { react: React, 'react-dom': ReactDOM, 'react/jsx-runtime': jsxRuntime,
     '@deepseek-ai/dsh-client-ui-primitives': {}, '@deepseek-ai/dsh-client-store': {} }
   const previousLoader = window.__ModuleLoader__
   window.__ModuleLoader__ = { load({ factory }) {
-    Toggle = factory(name => vendors[name]).toggle
+    const exported = factory(name => vendors[name])
+    Toggle = exported.toggle
+    styles = exported.styles
   } }
   try { new Function('window', source)(window) }
   finally { window.__ModuleLoader__ = previousLoader }
+  const modalityStyle = document.querySelector('style[data-plugin-css="@deepseek-ai/dsh-client-ui-settings-models/ModelModalityToggle"]')?.textContent ?? ''
+  expect(styles.modelRow).toBeTruthy()
+  expect(styles.modelEntry).toBeTruthy()
+  expect(modalityStyle).toContain(`.${styles.modelEntry},.${styles.modelRow}{overflow:visible}`)
+  expect(modalityStyle).toContain(`.${styles.modelRow}{grid-template-columns:auto minmax(0,1.3fr) minmax(0,1fr) auto auto auto}`)
+  expect(modalityStyle).not.toContain('qy-_KG_')
   const row = document.createElement('div')
   row.style.overflow = 'hidden'
   document.body.append(row)

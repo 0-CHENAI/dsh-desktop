@@ -10,7 +10,6 @@ import { prepareGenerationsForLaunch } from '../profile/generation-launch'
 import { FATAL_REPORT_NAME, recordFatalFailure, redactFatalText } from '../recovery/fatal-entry'
 import { migrateWebProfile } from '../profile/profile-rename'
 import { desktopDiagnostics, initializeDesktopUpdateService } from '../desktop-service'
-import { emptyGpuExitContext, type GpuExitContext } from '../gpu-fallback'
 import { appBundlePathFromExecutable, quarantineAppBundleLaunchAgents } from '../desktop-service/launch-agent-audit'
 import { DESKTOP_SCHEME, installDesktopProtocol } from '../desktop-protocol'
 import { normalRelaunchArguments, relaunchArguments, shouldStartInSafeMode } from '../safe-mode'
@@ -163,7 +162,6 @@ let focusExistingInstance: () => void = () => {}
 
 // Attach before app.whenReady so a main-process exception during startup is queued.
 // Every packaged build reports, including dshDesktopChannel=development. Unpackaged dev does not.
-let readGpuExitContext: () => GpuExitContext = () => emptyGpuExitContext()
 let reportStartupFailure: (error: unknown) => void = () => {}
 
 let quitting = false
@@ -343,13 +341,11 @@ function createWindow(
       additionalArguments: [...extraArguments, `--dsh-product-name=${encodeURIComponent(app.getName())}`]
     }
   })
+  const sendFullscreen = (): void => { window.webContents.send(DESKTOP_IPC.windowFullscreen, window.isFullScreen()) }
+  window.on('enter-full-screen', sendFullscreen)
+  window.on('leave-full-screen', sendFullscreen)
   if (process.platform === 'darwin') {
-    const notifyFullscreen = (): void => {
-      window.webContents.send(DESKTOP_IPC.windowFullscreen, window.isFullScreen())
-    }
-    window.on('enter-full-screen', notifyFullscreen)
-    window.on('leave-full-screen', notifyFullscreen)
-    window.webContents.on('did-finish-load', notifyFullscreen)
+    window.webContents.on('did-finish-load', sendFullscreen)
     // Hidden windows cannot show sidebar vibrancy; remember the palette for restore.
     const applyBackdrop = (): void => { applyMacosWindowBackdrop(window) }
     applyMacosWindowBackdrop(window, nativeTheme.shouldUseDarkColors)
@@ -363,9 +359,6 @@ function createWindow(
     window.setTitle(app.getName())
   })
   if (usesDesktopCaption(process.platform)) window.setMenuBarVisibility(false)
-  const sendFullscreen = (): void => { window.webContents.send(DESKTOP_IPC.windowFullscreen, window.isFullScreen()) }
-  window.on('enter-full-screen', sendFullscreen)
-  window.on('leave-full-screen', sendFullscreen)
   window.webContents.on('console-message', details => {
     if (details.level !== 'error') return
     rendererConsole.push(`${details.sourceId}:${String(details.lineNumber)} ${details.message}`)
@@ -682,7 +675,6 @@ async function main(): Promise<void> {
       return await contents.executeJavaScript('document.readyState === "complete" && document.body !== null') === true
     }
   })
-  readGpuExitContext = () => stability.processRecovery.exitContext
   stability.attachProcessWatch(app)
   window.on('session-end', () => {
     crashUpload.markCleanExit()

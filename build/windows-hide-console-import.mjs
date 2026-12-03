@@ -12,20 +12,26 @@ import { promisify } from 'node:util'
  */
 export const HIDDEN_CONSOLE_ENV = 'DSH_DESKTOP_HIDDEN_CONSOLE'
 
+const PATCHED_CHILD_PROCESS = Symbol.for('dshDesktop.windowsChildProcessHidePatched')
+
 /**
  * Add the Windows no-console flag (CREATE_NO_WINDOW) without overriding an explicit choice.
+ * Non-object primitive values are passed through unchanged so Node preserves ERR_INVALID_ARG_TYPE.
  * @template T
  * @param {T} options
  * @returns {T}
  */
 export function applyWindowsHide(options) {
-  if (options && typeof options === 'object' && options.windowsHide !== undefined) {
+  if (options === undefined || options === null) {
+    return /** @type {T} */ ({ windowsHide: true })
+  }
+  if (typeof options !== 'object') {
     return options
   }
-  if (options && typeof options === 'object') {
-    return { ...options, windowsHide: true }
+  if (options.windowsHide !== undefined) {
+    return options
   }
-  return /** @type {T} */ ({ windowsHide: true })
+  return { ...options, windowsHide: true }
 }
 
 /**
@@ -38,6 +44,8 @@ export function applyWindowsHide(options) {
  */
 export function enforceWindowsChildProcessHide(cp = childProcess, sync = syncBuiltinESMExports) {
   if (process.platform !== 'win32') return
+  if (cp[PATCHED_CHILD_PROCESS] === true) return
+  Object.defineProperty(cp, PATCHED_CHILD_PROCESS, { value: true, configurable: true })
 
   const originalSpawn = cp.spawn
   const originalSpawnSync = cp.spawnSync
@@ -175,7 +183,9 @@ export function attachHiddenConsole(options = {}) {
   if (platform !== 'win32') return false
   const env = options.env ?? process.env
 
-  enforceWindowsChildProcessHide()
+  if (options.load === undefined) {
+    enforceWindowsChildProcessHide()
+  }
 
   try {
     const loadLibrary = options.load ?? resolveKoffiLoad(options.resourcesPath ?? process.resourcesPath)
@@ -282,10 +292,9 @@ function loadedAsConsoleBootstrap() {
   return false
 }
 
-if (process.platform === 'win32') {
-  enforceWindowsChildProcessHide()
-}
-
 // `--import` evaluates this file before the entry. Unit tests import the
-// function directly and must not attach a console to the test process.
-if (loadedAsConsoleBootstrap()) attachHiddenConsole()
+// module directly and must not mutate global child_process or attach a console.
+if (loadedAsConsoleBootstrap()) {
+  if (process.platform === 'win32') enforceWindowsChildProcessHide()
+  attachHiddenConsole()
+}

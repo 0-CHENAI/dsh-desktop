@@ -1,3 +1,4 @@
+import childProcess from 'node:child_process'
 import { promisify } from 'node:util'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -144,9 +145,68 @@ describe('applyWindowsHide', () => {
     expect(applyWindowsHide({ windowsHide: false })).toEqual({ windowsHide: false })
     expect(applyWindowsHide({ windowsHide: true })).toEqual({ windowsHide: true })
   })
+
+  it('passes non-object primitive options through unchanged so Node validates argument types', () => {
+    expect(applyWindowsHide('invalid' as unknown)).toBe('invalid')
+    expect(applyWindowsHide(42 as unknown)).toBe(42)
+    expect(applyWindowsHide(true as unknown)).toBe(true)
+    expect(applyWindowsHide(null as unknown)).toEqual({ windowsHide: true })
+  })
 })
 
 describe('enforceWindowsChildProcessHide', () => {
+  it('does not mutate global node:child_process on normal module import', () => {
+    const marker = Symbol.for('dshDesktop.windowsChildProcessHidePatched')
+    expect((childProcess as unknown as Record<symbol, unknown>)[marker]).toBeUndefined()
+  })
+
+  it('is idempotent across repeated calls and preserves primitive option errors', () => {
+    const originalPlatform = process.platform
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+    try {
+      const execWithCustom = Object.assign(vi.fn(), { [promisify.custom]: vi.fn() })
+      const execFileWithCustom = Object.assign(vi.fn(), { [promisify.custom]: vi.fn() })
+      const cp = {
+        spawn: vi.fn((_cmd, _args, opts) => {
+          if (opts !== undefined && typeof opts !== 'object') throw Object.assign(new TypeError('ERR_INVALID_ARG_TYPE'), { code: 'ERR_INVALID_ARG_TYPE' })
+          return {}
+        }),
+        spawnSync: vi.fn(),
+        exec: execWithCustom,
+        execSync: vi.fn(),
+        execFile: execFileWithCustom,
+        execFileSync: vi.fn(),
+        fork: vi.fn()
+      } as any
+      const sync = vi.fn()
+      enforceWindowsChildProcessHide(cp, sync)
+      const snapshot = {
+        spawn: cp.spawn,
+        spawnSync: cp.spawnSync,
+        exec: cp.exec,
+        execCustom: cp.exec[promisify.custom],
+        execSync: cp.execSync,
+        execFile: cp.execFile,
+        execFileCustom: cp.execFile[promisify.custom],
+        execFileSync: cp.execFileSync,
+        fork: cp.fork
+      }
+      enforceWindowsChildProcessHide(cp, sync)
+      expect(sync).toHaveBeenCalledTimes(1)
+      expect(cp.spawn).toBe(snapshot.spawn)
+      expect(cp.spawnSync).toBe(snapshot.spawnSync)
+      expect(cp.exec).toBe(snapshot.exec)
+      expect(cp.exec[promisify.custom]).toBe(snapshot.execCustom)
+      expect(cp.execSync).toBe(snapshot.execSync)
+      expect(cp.execFile).toBe(snapshot.execFile)
+      expect(cp.execFile[promisify.custom]).toBe(snapshot.execFileCustom)
+      expect(cp.execFileSync).toBe(snapshot.execFileSync)
+      expect(cp.fork).toBe(snapshot.fork)
+      expect(() => cp.spawn('tool.exe', [], 'bad-options')).toThrow(/ERR_INVALID_ARG_TYPE/)
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true })
+    }
+  })
   it('patches childProcess methods to inject windowsHide on Windows', () => {
     let capturedOptions: unknown
     const fakeCp = {
