@@ -30,10 +30,10 @@ async function loadPatched(): Promise<{
   newlineCount: (value: string) => number
   identitySectionMap: (source: string, url: string) => { mappings: string }
 }> {
-  const bundle = await readFile(
+  const bundle = (await readFile(
     path.join(projectRoot, 'node_modules/@deepseek-ai/dsh-client-modules/lib/index.js'),
     'utf8'
-  )
+  )).replace(/\r\n/g, '\n')
   const take = (name: string): string => {
     const start = bundle.indexOf(`function ${name}(`)
     expect(start, name).toBeGreaterThan(-1)
@@ -82,10 +82,10 @@ describe('client module combo build', () => {
   })
 
   it('reuses an unchanged record combo across graph flushes and rebuilds on a new rev', async () => {
-    const bundle = await readFile(
+    const bundle = (await readFile(
       path.join(projectRoot, 'node_modules/@deepseek-ai/dsh-client-modules/lib/index.js'),
       'utf8'
-    )
+    )).replace(/\r\n/g, '\n')
     // compose() goes through the memo instead of rebuilding every record.
     expect(bundle).toContain(
       'const artifact = recordCombo(record, this.readSourceMap);'

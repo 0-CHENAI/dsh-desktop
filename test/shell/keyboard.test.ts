@@ -311,7 +311,6 @@ describe('desktop shortcuts', () => {
     expect(contents.reload).toHaveBeenCalledOnce()
     shortcuts.dispose()
   })
-
   it('marks the new shell document for native shortcuts', () => {
     const root: { dataset: { platform?: string, dshDesktopWebShortcuts?: string } } = {
       dataset: { dshDesktopWebShortcuts: 'true' }

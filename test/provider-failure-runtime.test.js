@@ -75,7 +75,12 @@ it('limits unknown empty errors to one durable retry and respects disabled retry
 it('maps unrecognized codes to localized UI messages', () => {
   const text = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-chat/lib/client.js', 'utf8')
   const start = text.indexOf('function failureMessage(')
-  const fn = text.slice(start, text.indexOf('\n\t\t}', start) + 4)
+  let depth = 0, end = text.indexOf('{', start)
+  for (; end < text.length; end += 1) {
+    if (text[end] === '{') depth += 1
+    else if (text[end] === '}' && --depth === 0) break
+  }
+  const fn = text.slice(start, end + 1)
   const failureMessage = runInNewContext(fn + '; failureMessage')
   expect(failureMessage('raw gateway response', 'FUTURE_ERROR', key => key)).toBe('message.failure.unknown')
   expect(failureMessage('raw', 'SERVER', key => key)).toBe('message.failure.server')

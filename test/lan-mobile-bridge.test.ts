@@ -53,6 +53,36 @@ afterEach(async () => {
 })
 
 describe('LAN mobile bridge address policy', () => {
+  it('propagates the configured product name to served pages', async () => {
+    const bridge = new LanMobileBridge({ harnessUrl: () => 'http://127.0.0.1:9999', productName: 'Acme Desktop' })
+    bridges.push(bridge)
+    const { port, cookie } = await pairBridge(bridge)
+    const desktopCookie = await authorizeDesktop(bridge)
+    const home = await fetch(`http://127.0.0.1:${port}/`, { headers: { cookie } })
+    expect(await home.text()).toContain('<title>Acme Desktop</title>')
+    const reconnect = await fetch(`http://127.0.0.1:${port}/disconnected`)
+    expect(await reconnect.text()).toContain('<title>Reconnect Acme Desktop</title>')
+    const desktop = await fetch(`http://127.0.0.1:${port}/desktop`, { headers: { cookie: desktopCookie } })
+    expect(await desktop.text()).toContain('<span>Acme Desktop</span>')
+  })
+
+  it('keeps failed listens retryable and starts after the port is released', async () => {
+    const occupied = createServer()
+    servers.push(occupied)
+    await new Promise<void>(resolve => occupied.listen(0, '0.0.0.0', resolve))
+    const port = (occupied.address() as AddressInfo).port
+    const bridge = new LanMobileBridge({ harnessUrl: () => undefined, port })
+    bridges.push(bridge)
+
+    await expect(bridge.start()).rejects.toMatchObject({ code: 'EADDRINUSE' })
+    expect(bridge.createDesktopUrl()).toBeUndefined()
+    await expect(bridge.start()).rejects.toMatchObject({ code: 'EADDRINUSE' })
+    await new Promise<void>(resolve => occupied.close(() => resolve()))
+
+    expect((await bridge.start()).port).toBe(port)
+    expect(bridge.createDesktopUrl()).toBeDefined()
+  })
+
   it('allows loopback and RFC1918 addresses', () => {
     expect(isPrivateAddress('127.0.0.1')).toBe(true)
     expect(isPrivateAddress('10.1.2.3')).toBe(true)

@@ -1,7 +1,11 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 const harness = vi.hoisted(() => ({
   packaged: false,
+  appPath: '',
   constructed: 0,
   attached: 0,
   checkUpdate: vi.fn(async (_manual?: boolean) => ({ updateAvailable: false as const }))
@@ -9,6 +13,7 @@ const harness = vi.hoisted(() => ({
 
 vi.mock('electron', () => ({
   app: {
+    getAppPath: () => harness.appPath,
     get isPackaged() { return harness.packaged },
     getVersion: () => '0.12.1',
     getPath: () => '/tmp/dsh-desktop-update-service',
@@ -33,6 +38,25 @@ vi.mock('../src/main/desktop-service/service', () => ({
 vi.mock('../src/main/desktop-service/diagnostics', () => ({
   attachDiagnostics: () => { harness.attached += 1 }
 }))
+
+beforeEach(() => {
+  vi.resetModules()
+  vi.clearAllMocks()
+  harness.packaged = false
+  harness.constructed = 0
+  harness.attached = 0
+  harness.appPath = mkdtempSync(join(tmpdir(), 'desktop-update-service-'))
+  writeFileSync(join(harness.appPath, 'package.json'), JSON.stringify({
+    dshDesktopUpdates: { updatesBaseUrl: 'https://updates.example/', strategy: 'policy', policyUrl: 'https://updates.example/policy' }
+  }))
+})
+
+afterEach(() => {
+  rmSync(harness.appPath, { recursive: true, force: true })
+  harness.appPath = ''
+  harness.packaged = false
+  vi.resetModules()
+})
 
 describe('official desktop update service', () => {
   it('creates only the policy service for a packaged check', async () => {

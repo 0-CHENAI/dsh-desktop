@@ -24,7 +24,7 @@ const patchedPackages = [
   {
     name: 'dsh-workspace',
     file: 'lib/index.js',
-    markers: ['forgetSession(sessionId)', 'archivedSessionIds: state.archivedSessionIds.filter']
+    markers: ['forgetSession(sessionId)', 'archivedSessionIds: archived ? state.archivedSessionIds.filter', 'pinnedSessionIds: pinned ? state.pinnedSessionIds.filter']
   },
   {
     name: 'dsh-api-session-controller',
@@ -44,7 +44,7 @@ const patchedPackages = [
   {
     name: 'dsh-client-ui-workspace',
     file: 'lib/client.js',
-    markers: ['async deleteSession(sessionId)', 'this.clearMain()', 'const retention = this.sessions.retainInfo(sessionId)', 'timer = setTimeout(finish, 250)', 'await this.sessions.delete(sessionId)']
+    markers: ['async deleteSession(sessionId)', 'this.clearMain()', 'const retention=this.sessions.retainInfo(sessionId)', 'timer=setTimeout(finish,250)', 'await this.sessions.delete(sessionId)']
   }
 ] as const
 
@@ -132,5 +132,49 @@ describe('permanent session deletion dependency patches', () => {
       await fiber.dispose()
       await rm(root, { recursive: true, force: true })
     }
+  })
+
+  it('defines WorkspaceRegistry.forgetSession once and clears both archivedSessionIds and pinnedSessionIds', async () => {
+    const [indexSource, typesSource] = await Promise.all([
+      readFile(path.join(projectRoot, 'node_modules', '@deepseek-ai', 'dsh-workspace', 'lib', 'index.js'), 'utf8'),
+      readFile(path.join(projectRoot, 'node_modules', '@deepseek-ai', 'dsh-workspace', 'lib', 'types', 'index.js'), 'utf8')
+    ])
+    expect(indexSource.match(/forgetSession\(sessionId\)\s*\{/g)).toHaveLength(1)
+    expect(typesSource.match(/forgetSession\(sessionId\)\s*\{/g)).toHaveLength(1)
+
+    const { default: WorkspaceRegistry } = await import('@deepseek-ai/dsh-workspace')
+    const pinnedId = SessionId('s-pinned')
+    const archivedId = SessionId('s-archived')
+    const keepId = SessionId('s-keep')
+    const detached: string[] = []
+    let state = {
+      initialized: true,
+      workspaceIds: ['ws-1'],
+      archivedSessionIds: [archivedId, keepId],
+      pinnedSessionIds: [pinnedId, keepId]
+    }
+    const stub = {
+      enqueueOperation: <T>(fn: () => Promise<T>) => fn(),
+      requireTable: () => new Map([['ws-1', { sessionIds: [pinnedId, keepId] }]]),
+      entities: new Map([['ws-1', { detachSession: async (id: string) => { detached.push(id) } }]]),
+      requireState: () => state,
+      setState: async (next: typeof state) => { state = next },
+      headers: new Map([[pinnedId, {}], [archivedId, {}], [keepId, {}]]),
+      sessionPaths: new Map([[pinnedId, '/a'], [archivedId, '/b'], [keepId, '/c']]),
+      invalidSessionPaths: new Set([pinnedId, archivedId, keepId])
+    }
+
+    await Reflect.apply(WorkspaceRegistry.prototype.forgetSession, stub, [pinnedId])
+    expect(detached).toEqual([pinnedId])
+    expect(state.pinnedSessionIds).toEqual([keepId])
+    expect(state.archivedSessionIds).toEqual([archivedId, keepId])
+    expect(stub.headers.has(pinnedId)).toBe(false)
+    expect(stub.sessionPaths.has(pinnedId)).toBe(false)
+    expect(stub.invalidSessionPaths.has(pinnedId)).toBe(false)
+
+    await Reflect.apply(WorkspaceRegistry.prototype.forgetSession, stub, [archivedId])
+    expect(state.archivedSessionIds).toEqual([keepId])
+    expect(state.pinnedSessionIds).toEqual([keepId])
+    expect(stub.headers.has(keepId)).toBe(true)
   })
 })

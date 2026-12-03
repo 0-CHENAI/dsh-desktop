@@ -121,7 +121,6 @@ describe('packaged Office gate', () => {
     expect(calls).toHaveLength(5)
     expect(await readFile(join(calls[0].options.cwd, 'docx.pdf'), 'utf8')).toBe('invalid')
   })
-
   it('resolves a relative DSH_OFFICE_SMOKE_DIAGNOSTICS_DIR to an absolute path for child commands', async () => {
     const { resources, calls, run } = await fixture()
     const relativeParent = relative(process.cwd(), join(resources, 'relative', 'diagnostics'))

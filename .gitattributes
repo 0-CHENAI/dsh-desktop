@@ -8,8 +8,8 @@ artifacts/harness-rc2-migration/deltas/*.patch whitespace=-space-before-tab,-bla
 # Preserve pinned third-party inputs byte-for-byte, including upstream whitespace.
 packages/ppt-runtime/upstream/** -whitespace
 
-# This reviewed license is checked by byte digest during Office preparation.
-# CRLF checkout conversion would change its identity on Windows.
+# This approved font license is audited by its exact upstream LF SHA-256.
+# Windows core.autocrlf must not alter the attributed source before packaging.
 packages/dsh-desktop-office/sources/curated/government-notice/OFL.txt -text
 
 # Generated offline guides must match their canonical Markdown sources on Windows.

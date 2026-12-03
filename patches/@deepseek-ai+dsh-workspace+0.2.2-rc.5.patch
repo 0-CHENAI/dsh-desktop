@@ -1,0 +1,93 @@
+diff --git a/node_modules/@deepseek-ai/dsh-workspace/lib/index.js b/node_modules/@deepseek-ai/dsh-workspace/lib/index.js
+index 3aade0a..d7f1917 100644
+--- a/node_modules/@deepseek-ai/dsh-workspace/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-workspace/lib/index.js
+@@ -611,6 +611,29 @@ var WorkspaceRegistry = class extends Service {
+ 			});
+ 		});
+ 	}
++	/** Remove a permanently deleted Session from Workspace, archive, and pin state. */
++	forgetSession(sessionId) {
++		return this.enqueueOperation(async () => {
++			for (const [workspaceId, record] of this.requireTable().entries()) {
++				if (!record.sessionIds.includes(sessionId)) continue;
++				const entity = this.entities.get(workspaceId);
++				if (entity === void 0) throw new Error(`cannot forget session '${sessionId}': workspace '${workspaceId}' is not published`);
++				await entity.detachSession(sessionId);
++				break;
++			}
++			const state = this.requireState();
++			const archived = state.archivedSessionIds.includes(sessionId);
++			const pinned = state.pinnedSessionIds.includes(sessionId);
++			if (archived || pinned) await this.setState({
++				...state,
++				archivedSessionIds: archived ? state.archivedSessionIds.filter((id) => id !== sessionId) : state.archivedSessionIds,
++				pinnedSessionIds: pinned ? state.pinnedSessionIds.filter((id) => id !== sessionId) : state.pinnedSessionIds
++			});
++			this.headers.delete(sessionId);
++			this.sessionPaths.delete(sessionId);
++			this.invalidSessionPaths.delete(sessionId);
++		});
++	}
+ 	/**
+ 	* Whether a session is live, header-indexed, or present in a fresh
+ 	* persistence listing. Only a definite miss returns false — a failing
+diff --git a/node_modules/@deepseek-ai/dsh-workspace/lib/types/index.d.ts b/node_modules/@deepseek-ai/dsh-workspace/lib/types/index.d.ts
+index 7ab6c4e..fe5d5a5 100644
+--- a/node_modules/@deepseek-ai/dsh-workspace/lib/types/index.d.ts
++++ b/node_modules/@deepseek-ai/dsh-workspace/lib/types/index.d.ts
+@@ -228,6 +228,8 @@ export declare class WorkspaceRegistry extends Service {
+      * @returns resolution after durability, any stop requests, and follow-up admission.
+      */
+     archiveSession(sessionId: SessionId, options?: ArchiveSessionOptions): Promise<void>;
++    /** Remove a permanently deleted Session from Workspace and archive state. */
++    forgetSession(sessionId: SessionId): Promise<void>;
+     /**
+      * Unarchive one session durably by dropping it from the registry-global
+      * archive set; the accounting slot was never touched, so the session
+@@ -304,4 +306,4 @@ export declare class WorkspaceRegistry extends Service {
+     private enqueueOperation;
+ }
+ export default WorkspaceRegistry;
+-//# sourceMappingURL=index.d.ts.map
+\ No newline at end of file
++//# sourceMappingURL=index.d.ts.map
+diff --git a/node_modules/@deepseek-ai/dsh-workspace/lib/types/index.js b/node_modules/@deepseek-ai/dsh-workspace/lib/types/index.js
+index 6d837e0..0fdd2d7 100644
+--- a/node_modules/@deepseek-ai/dsh-workspace/lib/types/index.js
++++ b/node_modules/@deepseek-ai/dsh-workspace/lib/types/index.js
+@@ -388,6 +388,34 @@ export class WorkspaceRegistry extends Service {
+             });
+         });
+     }
++    /** Remove a permanently deleted Session from Workspace, archive, and pin state. */
++    forgetSession(sessionId) {
++        return this.enqueueOperation(async () => {
++            for (const [workspaceId, record] of this.requireTable().entries()) {
++                if (!record.sessionIds.includes(sessionId))
++                    continue;
++                const entity = this.entities.get(workspaceId);
++                if (entity === undefined) {
++                    throw new Error(`cannot forget session '${sessionId}': workspace '${workspaceId}' is not published`);
++                }
++                await entity.detachSession(sessionId);
++                break;
++            }
++            const state = this.requireState();
++            const archived = state.archivedSessionIds.includes(sessionId);
++            const pinned = state.pinnedSessionIds.includes(sessionId);
++            if (archived || pinned) {
++                await this.setState({
++                    ...state,
++                    archivedSessionIds: archived ? state.archivedSessionIds.filter(id => id !== sessionId) : state.archivedSessionIds,
++                    pinnedSessionIds: pinned ? state.pinnedSessionIds.filter(id => id !== sessionId) : state.pinnedSessionIds,
++                });
++            }
++            this.headers.delete(sessionId);
++            this.sessionPaths.delete(sessionId);
++            this.invalidSessionPaths.delete(sessionId);
++        });
++    }
+     /**
+      * Whether a session is live, header-indexed, or present in a fresh
+      * persistence listing. Only a definite miss returns false — a failing

@@ -69,7 +69,7 @@ it('serves bundled provider SVGs and a deterministic fallback without a remote r
 
 it('sorts provider names alphabetically and exposes icon and OAuth affordances in the picker', async () => {
   const source = await readFile(new URL('../node_modules/@deepseek-ai/dsh-client-ui-settings-models/lib/client.js', import.meta.url), 'utf8')
-  const start = source.indexOf('const compareProviders =')
+  const start = source.search(/const compareProviders\s*=/)
   const end = source.indexOf('function ProviderPicker(', start)
   const helpers = new Function(`${source.slice(start, end)}; return { compareProviders, providerSupportsOAuth, providerIconUrl };`)()
   const rows = ['zai', 'Anthropic', 'openai-codex'].map(displayName => ({ entry: { displayName, provider: displayName.toLowerCase() } }))
@@ -78,7 +78,7 @@ it('sorts provider names alphabetically and exposes icon and OAuth affordances i
   expect(helpers.providerSupportsOAuth({ authorization: { methods: [{ id: 'api-key' }] } })).toBe(false)
   expect(helpers.providerIconUrl('openai/codex')).toContain('openai%2Fcodex')
   expect(source).toContain('dshProviderAuthBadge')
-  expect(source).toContain('oauthProviderBadge: "OAuth"')
+  expect(source).toMatch(/oauthProviderBadge:\s*["`]OAuth["`]/)
 })
 it('relays device codes and prompts, and reports success only after the real credential store commits', async () => {
   const { request, key } = await fixture(async (s, ctx, key) => {
@@ -159,7 +159,16 @@ it('uses authorization records for default-model eligibility even when an option
 })
 it('keeps flow metadata through the UI directory join and excludes unsigned-in providers', async () => {
   const source = await readFile(new URL('../node_modules/@deepseek-ai/dsh-client-ui-settings-models/lib/client.js', import.meta.url), 'utf8')
-  const extract = name => source.match(new RegExp(`function ${name}\\([^]*?\\n\\t\\t\\}`))[0]
+  const extract = name => {
+    const start = source.indexOf(`function ${name}(`)
+    if (start < 0) throw new Error(`Missing ${name}`)
+    let depth = 0, i = source.indexOf('{', start)
+    for (; i < source.length; i += 1) {
+      if (source[i] === '{') depth += 1
+      else if (source[i] === '}' && --depth === 0) return source.slice(start, i + 1)
+    }
+    throw new Error(`Unterminated ${name}`)
+  }
   const { joinProviderDirectory, providerUsable } = new Function(`${extract('joinProviderDirectory')}\n${extract('providerUsable')}; return {joinProviderDirectory, providerUsable};`)()
   const [entry] = joinProviderDirectory([{id:'codex'}], [{provider:'codex', displayName:'ChatGPT',settingsNs:'llm',settingsPath:[],authFlow:'llm/codex'}])
   expect(entry.authFlow).toBe('llm/codex')

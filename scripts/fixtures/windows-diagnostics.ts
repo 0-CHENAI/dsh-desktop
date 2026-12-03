@@ -54,6 +54,12 @@ void app.whenReady().then(async () => {
   attachDiagnostics(app, service)
   app.on('before-quit', () => { observation.beforeQuit = true })
   app.on('will-quit', () => { observation.willQuit = true; record() })
+  if (mode === 'crash') {
+    service.captureFatal(new Error('Test crash'))
+    record()
+    app.exit(0)
+    return
+  }
   const window = new BrowserWindow({ show: false, webPreferences: { sandbox: true } })
   window.once('session-end', () => {
     observation.sessionEnd = true
@@ -86,10 +92,6 @@ void app.whenReady().then(async () => {
     await send(window, 0x16) // WM_ENDSESSION for this test window only.
     if (!observation.sessionEnd) throw new Error('Windows did not deliver session-end')
     // Exit outside the native callback, without the app quit events.
-    app.exit(0)
-  } else if (mode === 'crash') {
-    service.captureFatal(new Error('Test crash'))
-    record()
     app.exit(0)
   } else {
     throw new Error(`Unknown mode: ${mode}`)
