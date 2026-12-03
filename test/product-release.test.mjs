@@ -7,30 +7,41 @@ import { parse, stringify } from 'yaml'
 import { describe, expect, it } from 'vitest'
 import { releaseAssetNames, verifyReleaseAssets } from '../scripts/verify/verify-release-assets.mjs'
 import { buildJsignArgs } from '../scripts/release/sign-windows-unpacked.mjs'
+import { pythonExecutable } from './python-executable'
 
 const minimumBytes = { dmg: 1, zip: 1, exe: 1, blockmap: 1, yml: 1 }
 const invalidPrefixes = ['', '../other', 'foo/bar', 'foo\\bar', 'https://user:password@example.org', 'foo:bar', 'foo.bar', 'UPPER', 'foo--bar', '-foo', 'foo-', 'foo\n', 'nul', 'com1', 'x'.repeat(65)]
-async function fixture(directory, prefix) {
+async function fixture(directory, prefix, platform = 'windows') {
   const entries = []
-  for (const name of releaseAssetNames(prefix).filter(name => !name.endsWith('.yml'))) {
+  for (const name of releaseAssetNames(prefix, platform).filter(name => !name.endsWith('.yml'))) {
     const content = Buffer.from(name.endsWith('.exe') ? 'MZ-fixture' : name.endsWith('.zip') ? 'PK-fixture' : name.endsWith('.dmg') ? 'koly' : 'blockmap')
     await writeFile(path.join(directory, name), content)
     entries.push({ url: name, size: content.length, sha512: createHash('sha512').update(content).digest('base64') })
   }
-  for (const [name, suffix] of [['latest.yml', '.exe'], ['latest-mac.yml', '.zip']]) {
+  const feeds = platform === 'windows'
+    ? [['latest.yml', '.exe']]
+    : platform === 'macos'
+      ? [['latest-mac.yml', '.zip']]
+      : [['latest.yml', '.exe'], ['latest-mac.yml', '.zip']]
+  for (const [name, suffix] of feeds) {
     await writeFile(path.join(directory, name), stringify({ version: '1.2.3', files: entries.filter(entry => entry.url.endsWith(suffix)) }))
   }
 }
 
 describe('generic release product API', () => {
-  it('retains exact default names and accepts a separate portable product prefix', () => {
+  it('defaults to Windows-only assets while supporting explicit platform selection and portable prefixes', () => {
     expect(releaseAssetNames()).toEqual([
+      'dsh-desktop-windows-x64-setup.exe', 'dsh-desktop-windows-x64-setup.exe.blockmap', 'latest.yml'
+    ])
+    expect(releaseAssetNames('dsh-desktop', 'all')).toEqual([
       'dsh-desktop-mac-arm64.dmg', 'dsh-desktop-mac-arm64.zip', 'dsh-desktop-mac-arm64.zip.blockmap',
       'dsh-desktop-windows-x64-setup.exe', 'dsh-desktop-windows-x64-setup.exe.blockmap', 'latest-mac.yml', 'latest.yml'
     ])
-    expect(releaseAssetNames('example-desktop-2')[0]).toBe('example-desktop-2-mac-arm64.dmg')
+    expect(releaseAssetNames('example-desktop-2')[0]).toBe('example-desktop-2-windows-x64-setup.exe')
+    expect(releaseAssetNames('example-desktop-2', 'all')[0]).toBe('example-desktop-2-mac-arm64.dmg')
     for (const prefix of invalidPrefixes) expect(() => releaseAssetNames(prefix), JSON.stringify(prefix)).toThrow('prefix')
     for (const prefix of [null, 42, {}, ['sample']]) expect(() => releaseAssetNames(prefix)).toThrow('prefix')
+    for (const platform of ['linux', '', null, 42]) expect(() => releaseAssetNames('dsh-desktop', platform)).toThrow('platform')
   })
 
   it('validates product metadata and rejects wrong brand, version, missing files and corruption', async () => {
@@ -39,35 +50,44 @@ describe('generic release product API', () => {
       const options = { minimumBytes, artifactPrefix: 'sample-desktop' }
       await fixture(root, options.artifactPrefix)
       await expect(verifyReleaseAssets(root, '1.2.3', options)).resolves.toBeUndefined()
-      await expect(verifyReleaseAssets(root, '1.2.3', { minimumBytes })).rejects.toThrow('dsh-desktop-mac-arm64.dmg')
+      await expect(verifyReleaseAssets(root, '1.2.3', { minimumBytes })).rejects.toThrow('dsh-desktop-windows-x64-setup.exe')
       await expect(verifyReleaseAssets(root, '1.2.4', options)).rejects.toThrow('does not describe release')
       await expect(verifyReleaseAssets(root, '1.2.3', { artifactPrefix: options.artifactPrefix })).rejects.toThrow('unexpectedly small')
+
+      const allOptions = { ...options, platform: 'all' }
+      await fixture(root, options.artifactPrefix, 'all')
+      await expect(verifyReleaseAssets(root, '1.2.3', allOptions)).resolves.toBeUndefined()
       const feed = path.join(root, 'latest-mac.yml')
       for (const mutation of [entry => { entry.url = '../outside.zip' }, entry => { entry.sha512 = 'wrong' }, entry => { entry.size++ }]) {
-        await fixture(root, options.artifactPrefix)
+        await fixture(root, options.artifactPrefix, 'all')
         const metadata = parse(await readFile(feed, 'utf8'))
         mutation(metadata.files[0])
         await writeFile(feed, stringify(metadata))
-        await expect(verifyReleaseAssets(root, '1.2.3', options)).rejects.toThrow()
+        await expect(verifyReleaseAssets(root, '1.2.3', allOptions)).rejects.toThrow()
       }
-      for (const name of releaseAssetNames(options.artifactPrefix).filter(name => !name.endsWith('.yml'))) {
-        await fixture(root, options.artifactPrefix)
-        await rm(path.join(root, name))
-        await expect(verifyReleaseAssets(root, '1.2.3', options)).rejects.toThrow('Missing required release asset')
+      for (const name of releaseAssetNames(options.artifactPrefix, 'all').filter(name => !name.endsWith('.yml'))) {
+        const caseDir = await mkdtemp(path.join(root, 'missing-'))
+        await fixture(caseDir, options.artifactPrefix, 'all')
+        await rm(path.join(caseDir, name))
+        await expect(verifyReleaseAssets(caseDir, '1.2.3', allOptions)).rejects.toThrow('Missing required release asset')
       }
       for (const [suffix, message] of [['.exe', 'PE executable'], ['.zip', 'ZIP archive'], ['.dmg', 'UDIF disk image']]) {
-        await fixture(root, options.artifactPrefix)
-        await writeFile(path.join(root, releaseAssetNames(options.artifactPrefix).find(name => name.endsWith(suffix))), 'wrong-header')
-        await expect(verifyReleaseAssets(root, '1.2.3', options)).rejects.toThrow(message)
+        const caseDir = await mkdtemp(path.join(root, 'header-'))
+        await fixture(caseDir, options.artifactPrefix, 'all')
+        await writeFile(path.join(caseDir, releaseAssetNames(options.artifactPrefix, 'all').find(name => name.endsWith(suffix))), 'wrong-header')
+        await expect(verifyReleaseAssets(caseDir, '1.2.3', allOptions)).rejects.toThrow(message)
       }
-    } finally { await rm(root, { recursive: true, force: true }) }
+    } finally { await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) }
   })
 
-  it('parses explicit prefix through the real CLI and refuses malformed or unknown options', () => {
+  it('parses explicit prefix and platform through the real CLI and refuses malformed or unknown options', () => {
     const script = 'scripts/verify/verify-release-assets.mjs'
     const run = args => spawnSync('node', [script, 'missing-release-directory', '1.2.3', ...args], { encoding: 'utf8' })
-    expect(run(['--artifact-prefix', 'sample']).stderr).toContain('sample-mac-arm64.dmg')
-    expect(run([]).stderr).toContain('dsh-desktop-mac-arm64.dmg')
+    expect(run(['--artifact-prefix', 'sample']).stderr).toContain('sample-windows-x64-setup.exe')
+    expect(run([]).stderr).toContain('dsh-desktop-windows-x64-setup.exe')
+    expect(run(['--artifact-prefix', 'sample', '--platform', 'all']).stderr).toContain('sample-mac-arm64.dmg')
+    expect(run(['--platform', 'linux']).status).not.toBe(0)
+    expect(run(['--platform', 'linux']).stderr).toContain('platform')
     for (const prefix of invalidPrefixes) {
       const result = run(['--artifact-prefix', prefix])
       expect(result.status).not.toBe(0)
@@ -75,6 +95,7 @@ describe('generic release product API', () => {
     }
     expect(run(['--disable-verification']).status).not.toBe(0)
     expect(run(['--artifact-prefix']).status).not.toBe(0)
+    expect(run(['--platform']).status).not.toBe(0)
     expect(run(['extra-positional']).status).not.toBe(0)
   })
 
@@ -107,11 +128,11 @@ describe('generic release product API', () => {
       expect(fallbackResult.stdout).toContain('--name DSH Desktop --url https://www.dshdesktop.com')
       expect(run({ JSIGN_URL: 'https://user:secret@example.org/' }).status).not.toBe(0)
       expect(run({ JSIGN_NAME: 'Bad\nName' }).status).not.toBe(0)
-    } finally { await rm(root, { recursive: true, force: true }) }
+    } finally { await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) }
   })
 
   it('uses branded Python installers without weakening download or notification failure gates', () => {
-    const output = execFileSync('python3', ['-c', String.raw`
+    const output = execFileSync(pythonExecutable, ['-c', String.raw`
 import sys, os, tempfile, types
 from pathlib import Path
 from unittest.mock import patch, MagicMock

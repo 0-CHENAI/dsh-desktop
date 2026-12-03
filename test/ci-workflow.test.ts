@@ -25,7 +25,7 @@ describe('pull request CI', () => {
     // Office preparation is intentionally target-native, not bypassed for CI.
     expect(config.jobs.check['runs-on']).toBe('windows-latest')
     expect(config.jobs['native-runtime'].strategy.matrix.os).toEqual([
-      'windows-latest', 'macos-15'
+      'windows-latest'
     ])
     expect(workflow).toContain('npm ci')
     expect(workflow).toContain('npm exec -- vitest run')
@@ -35,10 +35,17 @@ describe('pull request CI', () => {
 })
 
 
+it('does not schedule GitHub-hosted macOS runners in CI or release workflows', async () => {
+  for (const file of ['ci.yml', 'release.yml', 'ppt-font-layout.yml', 'chat-handoff.yml']) {
+    const source = await readFile(path.join(projectRoot, '.github/workflows', file), 'utf8')
+    expect(source, file).not.toMatch(/\bmacos-15(?:-intel)?\b/)
+  }
+})
+
 it('builds once per native job while retaining tests, packaging and target gates', async () => {
   for (const file of ['ci.yml', 'release.yml']) {
     const workflow = parse(await readFile(path.join(projectRoot, '.github/workflows', file), 'utf8'))
-    const jobs = file === 'ci.yml' ? ['check', 'native-runtime'] : ['macos-apple-silicon', 'windows-x64']
+    const jobs = file === 'ci.yml' ? ['check', 'native-runtime'] : ['windows-x64']
     for (const name of jobs) {
       const steps = workflow.jobs[name].steps as { run?: string; uses?: string; with?: { path?: string } }[]
       const runs = steps.map(step => step.run || '')

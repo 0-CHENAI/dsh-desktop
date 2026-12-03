@@ -6,27 +6,51 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { parse } from 'yaml'
 
-function releaseAssetManifest(artifactPrefix = 'dsh-desktop') {
+const VALID_PLATFORMS = new Set(['windows', 'macos', 'all'])
+
+function normalizePlatform(platform = 'windows') {
+  if (typeof platform !== 'string' || !VALID_PLATFORMS.has(platform)) {
+    throw new Error('Invalid release verification platform')
+  }
+  return platform
+}
+
+function releaseAssetManifest(artifactPrefix = 'dsh-desktop', platform = 'windows') {
   if (typeof artifactPrefix !== 'string' || artifactPrefix.length > 64 ||
       artifactPrefix.trim() !== artifactPrefix || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(artifactPrefix) ||
       /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(artifactPrefix)) {
     throw new Error('Invalid portable release artifact prefix')
   }
+  const resolvedPlatform = normalizePlatform(platform)
   const macArm64Zip = `${artifactPrefix}-mac-arm64.zip`
   const windowsSetupExe = `${artifactPrefix}-windows-x64-setup.exe`
+  const macAssets = [
+    `${artifactPrefix}-mac-arm64.dmg`, macArm64Zip, `${macArm64Zip}.blockmap`,
+    'latest-mac.yml'
+  ]
+  const windowsAssets = [
+    windowsSetupExe, `${windowsSetupExe}.blockmap`,
+    'latest.yml'
+  ]
+  const all = resolvedPlatform === 'windows'
+    ? windowsAssets
+    : resolvedPlatform === 'macos'
+      ? macAssets
+      : [
+          `${artifactPrefix}-mac-arm64.dmg`, macArm64Zip, `${macArm64Zip}.blockmap`,
+          windowsSetupExe, `${windowsSetupExe}.blockmap`,
+          'latest-mac.yml', 'latest.yml'
+        ]
   return {
+    platform: resolvedPlatform,
     macArm64Zip,
     windowsSetupExe,
-    all: [
-      `${artifactPrefix}-mac-arm64.dmg`, macArm64Zip, `${macArm64Zip}.blockmap`,
-      windowsSetupExe, `${windowsSetupExe}.blockmap`,
-      'latest-mac.yml', 'latest.yml'
-    ]
+    all
   }
 }
 
-export function releaseAssetNames(artifactPrefix = 'dsh-desktop') {
-  return releaseAssetManifest(artifactPrefix).all
+export function releaseAssetNames(artifactPrefix = 'dsh-desktop', platform = 'windows') {
+  return releaseAssetManifest(artifactPrefix, platform).all
 }
 
 // A complete DSH Desktop runtime is substantially larger than these floors.
@@ -106,7 +130,7 @@ async function assertUpdateEntry(root, metadataName, version, assetName) {
 }
 
 export async function verifyReleaseAssets(releaseDir, version, options = {}) {
-  const assets = releaseAssetManifest(options.artifactPrefix)
+  const assets = releaseAssetManifest(options.artifactPrefix, options.platform)
   const root = resolve(releaseDir)
   const minimumBytes = { ...DEFAULT_MINIMUM_BYTES, ...options.minimumBytes }
 
@@ -121,17 +145,30 @@ export async function verifyReleaseAssets(releaseDir, version, options = {}) {
     await assertFileHeader(file, kind, fileStat.size)
   }
 
-  await assertUpdateEntry(root, 'latest.yml', version, assets.windowsSetupExe)
-  await assertUpdateEntry(root, 'latest-mac.yml', version, assets.macArm64Zip)
+  if (assets.platform === 'windows' || assets.platform === 'all') {
+    await assertUpdateEntry(root, 'latest.yml', version, assets.windowsSetupExe)
+  }
+  if (assets.platform === 'macos' || assets.platform === 'all') {
+    await assertUpdateEntry(root, 'latest-mac.yml', version, assets.macArm64Zip)
+  }
 }
 
 async function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { 'artifact-prefix': { type: 'string' } } })
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      'artifact-prefix': { type: 'string' },
+      platform: { type: 'string' }
+    }
+  })
   const [releaseDir, version] = positionals
   if (positionals.length !== 2 || !releaseDir || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version ?? '')) {
-    throw new Error('Usage: node scripts/verify/verify-release-assets.mjs <release-dir> <semver> [--artifact-prefix dsh-desktop]')
+    throw new Error('Usage: node scripts/verify/verify-release-assets.mjs <release-dir> <semver> [--artifact-prefix dsh-desktop] [--platform windows|macos|all]')
   }
-  await verifyReleaseAssets(releaseDir, version, { artifactPrefix: values['artifact-prefix'] })
+  await verifyReleaseAssets(releaseDir, version, {
+    artifactPrefix: values['artifact-prefix'],
+    platform: values.platform
+  })
   console.log(`Verified release assets for ${version}.`)
 }
 

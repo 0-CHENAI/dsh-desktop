@@ -167,13 +167,13 @@ print('model summary behavior passed')
     expect(output).toContain('model summary behavior passed')
   })
 
-  it('waits for the selected platform verification gates in signed mode', () => {
+  it('waits for the Windows signing verification gate in signed mode', () => {
     const yaml = require('js-yaml') as { load(source: string): { jobs: Record<string, { needs: string[]; if: string }> } }
     const workflow = yaml.load(readFileSync('.github/workflows/release.yml', 'utf8'))
     const job = workflow.jobs['publish-prerelease']
-    expect(job?.needs).toEqual(['macos-apple-silicon', 'sign-windows'])
+    expect(job?.needs).toEqual(['sign-windows'])
     expect(job?.if).toContain("inputs.prerelease_tag != ''")
-    expect(job?.if).toContain("needs.macos-apple-silicon.result == 'success'")
+    expect(job?.if).not.toContain('macos-apple-silicon')
     expect(job?.if).toContain("needs.sign-windows.result == 'success'")
   })
 

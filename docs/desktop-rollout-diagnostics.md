@@ -8,7 +8,7 @@ Every packaged Desktop build initializes this service after acquiring the single
 
 Automatic checks and the normal manual check obey the same decision. No matching rule means **no update**, not full rollout. An unavailable/malformed policy fails the check without falling back to the public latest feed. A selected version pins the generic provider to `/updates/archive/<version>/`; mismatched metadata cannot enter the available/download UI. Downloads still require user acceptance. Explicit version-history installs retain their existing bypass and downgrade behavior.
 
-The `0-CHENAI/dsh-desktop` fork intentionally does not wire this rollout endpoint into its update manager. Packaged and development checks continue to use this fork's GitHub Releases; historical-version feeds are pinned to the selected release archive, and mismatched metadata is rejected. The desktop service keeps the upstream policy client for source compatibility, but only diagnostics are initialized by this fork.
+The `0-CHENAI/dsh-desktop` fork intentionally does not wire this rollout endpoint into its update manager, and its automated CI and GitHub Releases currently build and publish Windows x64 only. Packaged and development checks continue to use this fork's GitHub Releases; historical-version feeds are pinned to the selected release archive, and mismatched metadata is rejected. The desktop service keeps the upstream policy client for source compatibility, but only diagnostics are initialized by this fork.
 
 ## Diagnostic contract
 
