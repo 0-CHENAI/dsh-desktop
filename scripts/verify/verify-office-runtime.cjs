@@ -13,7 +13,7 @@ async function verifyOfficeRuntime(resources, executable, smokeScript = path.joi
   if (manifest.platform !== process.platform || manifest.arch !== process.arch) throw new Error('Office runtime target mismatch')
   if (manifest.node !== undefined || manifest.pnpm !== undefined) throw new Error('Office payload must not duplicate the Electron Node runtime')
   const python = path.join(payload, 'dependencies', 'python', ...(process.platform === 'win32' ? ['python.exe'] : ['bin', 'python3']))
-  const diagnosticsDirectory = process.env.DSH_OFFICE_SMOKE_DIAGNOSTICS_DIR || os.tmpdir()
+  const diagnosticsDirectory = path.resolve(process.env.DSH_OFFICE_SMOKE_DIAGNOSTICS_DIR || os.tmpdir())
   await fs.mkdir(diagnosticsDirectory, { recursive: true })
   const scratch = await fs.mkdtemp(path.join(diagnosticsDirectory, 'dsh-office-smoke-'))
   // Let the CLI report its own 120-second deadline before the process watchdog fires.

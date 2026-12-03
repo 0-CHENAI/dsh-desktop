@@ -245,6 +245,73 @@ describe('desktop shortcuts', () => {
     shortcuts.dispose()
   })
 
+  it('delivers a configured two-key binding ending on KeyR instead of reloading', async () => {
+    const userData = await mkdtemp(join(tmpdir(), 'dsh-shortcuts-'))
+    temporary.push(userData)
+    const frame = { url: 'dsh-app://app/', name: '', parent: null }
+    const contents = Object.assign(new EventEmitter(), {
+      mainFrame: frame,
+      focusedFrame: frame,
+      isDestroyed: () => false,
+      reload: vi.fn(),
+      setIgnoreMenuShortcuts: vi.fn(),
+      send: vi.fn(),
+      focus: vi.fn(),
+      sendInputEvent: vi.fn()
+    })
+    const window = Object.assign(new EventEmitter(), {
+      webContents: contents,
+      isDestroyed: () => false,
+      isFocused: () => true,
+      isEnabled: () => true,
+      close: vi.fn()
+    })
+    const shortcuts = installDesktopShortcuts(() => window, userData, 'macos', vi.fn())
+    shortcuts.attach(window)
+    const getHandler = ipc.handlers.get(DESKTOP_IPC.shortcutsGet)
+    const editHandler = ipc.handlers.get(DESKTOP_IPC.shortcutsEdit)
+    if (getHandler === undefined || editHandler === undefined) throw new Error('missing shortcuts handler')
+    const initial = await getHandler({ sender: contents, senderFrame: frame }, [
+      { id: 'page.customPair', defaults: { 'desktop:macos': { code: 'KeyK', modifiers: ['primary'] } } }
+    ]) as { revision?: string }
+    const saved = await editHandler({ sender: contents, senderFrame: frame }, {
+      type: 'set', id: 'page.customPair', binding: { code: 'KeyJ', secondCode: 'KeyR', modifiers: ['primary'] }
+    }, initial.revision) as { status?: string }
+    expect(saved.status).toBe('saved')
+    contents.send.mockClear()
+    const firstPrevented = vi.fn()
+    contents.emit('before-input-event', { preventDefault: firstPrevented, defaultPrevented: false }, {
+      type: 'keyDown', code: 'KeyJ', key: 'j', modifiers: [], control: false, alt: false, shift: false, meta: true,
+      isComposing: false, isAutoRepeat: false
+    })
+    const secondPrevented = vi.fn()
+    contents.emit('before-input-event', { preventDefault: secondPrevented, defaultPrevented: false }, {
+      type: 'keyDown', code: 'KeyR', key: 'r', modifiers: [], control: false, alt: false, shift: false, meta: true,
+      isComposing: false, isAutoRepeat: false
+    })
+    expect(contents.reload).not.toHaveBeenCalled()
+    expect(secondPrevented).toHaveBeenCalledOnce()
+    expect(contents.send).toHaveBeenCalledWith(DESKTOP_IPC.shortcutsInput, expect.objectContaining({
+      kind: 'keyboard', code: 'KeyJ', secondCode: 'KeyR', meta: true
+    }))
+    contents.emit('before-input-event', { preventDefault: vi.fn(), defaultPrevented: false }, {
+      type: 'keyUp', code: 'KeyR', key: 'r', modifiers: [], control: false, alt: false, shift: false, meta: true,
+      isComposing: false, isAutoRepeat: false
+    })
+    contents.emit('before-input-event', { preventDefault: vi.fn(), defaultPrevented: false }, {
+      type: 'keyUp', code: 'KeyJ', key: 'j', modifiers: [], control: false, alt: false, shift: false, meta: true,
+      isComposing: false, isAutoRepeat: false
+    })
+    const soloPrevented = vi.fn()
+    contents.emit('before-input-event', { preventDefault: soloPrevented, defaultPrevented: false }, {
+      type: 'keyDown', code: 'KeyR', key: 'r', modifiers: [], control: false, alt: false, shift: false, meta: true,
+      isComposing: false, isAutoRepeat: false
+    })
+    expect(soloPrevented).toHaveBeenCalledOnce()
+    expect(contents.reload).toHaveBeenCalledOnce()
+    shortcuts.dispose()
+  })
+
   it('marks the new shell document for native shortcuts', () => {
     const root: { dataset: { platform?: string, dshDesktopWebShortcuts?: string } } = {
       dataset: { dshDesktopWebShortcuts: 'true' }

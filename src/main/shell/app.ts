@@ -639,6 +639,7 @@ async function main(): Promise<void> {
     window.show()
     window.focus()
   }
+  app.on('activate', () => { showMainWindow() })
   const refreshWindowsTray = (): void => {
     if (process.platform !== 'win32') return
     const icon = packagedPagePath(app.isPackaged ? 'icon.png' : 'app-icon.png')
@@ -656,9 +657,13 @@ async function main(): Promise<void> {
   }
   refreshWindowsTray()
   let flushOnClose = (): void => {}
+  let earlyQuitRequested = false
+  let importPromptActive = false
+  const onEarlyQuit = (): void => { earlyQuitRequested = true }
+  app.on('before-quit', onEarlyQuit)
   attachBackgroundClose(window, {
     platform: process.platform,
-    quitting: () => quitting || stability.isQuitting(),
+    quitting: () => quitting || earlyQuitRequested || importPromptActive || stability.isQuitting(),
     onClose: () => { flushOnClose() },
     onHidden: refreshWindowsTray
   })
@@ -675,17 +680,23 @@ async function main(): Promise<void> {
   app.on('will-quit', () => { shortcuts?.dispose() })
   app.on('window-all-closed', () => { app.quit() })
   if (!safeMode) {
-    const imported = await offerWebHomeImport({
-      dshHome,
-      webHome: defaultWebHome(),
-      choose: (preview, notice) => askWebImport(window, importPage, preview, notice),
-      onProgress: line => {
-        if (window.isDestroyed()) return
-        const script = `(() => { const node = document.getElementById('progress'); if (!node) return; node.textContent = ${JSON.stringify(line)}; node.classList.add('visible'); })()`
-        void window.webContents.executeJavaScript(script).catch(() => undefined)
-      }
-    })
-    if (imported === 'cancelled' || window.isDestroyed()) {
+    importPromptActive = true
+    let imported: Awaited<ReturnType<typeof offerWebHomeImport>>
+    try {
+      imported = await offerWebHomeImport({
+        dshHome,
+        webHome: defaultWebHome(),
+        choose: (preview, notice) => askWebImport(window, importPage, preview, notice),
+        onProgress: line => {
+          if (window.isDestroyed()) return
+          const script = `(() => { const node = document.getElementById('progress'); if (!node) return; node.textContent = ${JSON.stringify(line)}; node.classList.add('visible'); })()`
+          void window.webContents.executeJavaScript(script).catch(() => undefined)
+        }
+      })
+    } finally {
+      importPromptActive = false
+    }
+    if (imported === 'cancelled' || earlyQuitRequested || window.isDestroyed()) {
       app.quit()
       return
     }
@@ -1363,7 +1374,6 @@ async function main(): Promise<void> {
     callback({ requestHeaders: { ...headers, origin: target.origin, cookie, 'sec-fetch-site': 'same-origin' } })
   })
   app.on('second-instance', () => { showMainWindow() })
-  app.on('activate', () => { showMainWindow() })
   let hostReady = false
   if (app.isPackaged) {
     startUpdateManager({
@@ -1396,6 +1406,7 @@ async function main(): Promise<void> {
       }
     })
   }
+  app.removeListener('before-quit', onEarlyQuit)
   app.on('before-quit', event => {
     if (quitting) return
     event.preventDefault()

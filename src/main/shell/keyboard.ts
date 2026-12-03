@@ -193,10 +193,18 @@ export function installDesktopShortcuts(
       const modifiers = (['control', 'alt', 'shift', 'meta'] as const).filter(modifier => input[modifier])
       const key = bindingKey({ code: input.code, modifiers })
       const match = keys.has(key)
+      const frame = contents.focusedFrame
+      const twoKeyMatch = (() => {
+        if (!scopedDesktop || frame === null || frame !== inputFrame || inputRevision !== revision) return false
+        const codes: [string, ...string[]] = [input.code, ...[...held].filter(value => value !== input.code)]
+        if (codes.length !== 2) return false
+        codes.sort()
+        const pairKey = bindingKey({ code: codes[0], secondCode: codes[1], modifiers })
+        return keys.has(pairKey) && pairKey !== pageRefreshKey
+      })()
       const menuMatch = closeBinding !== null && closeBinding.secondCode === undefined && modifiers.join('+') === closeBinding.modifiers.join('+')
         && input.key.toUpperCase() === (closeBinding.code.startsWith('Key') ? closeBinding.code.slice(3) : input.code === closeBinding.code ? input.key.toUpperCase() : '')
-      contents.setIgnoreMenuShortcuts(recording || match || menuMatch)
-      const frame = contents.focusedFrame
+      contents.setIgnoreMenuShortcuts(recording || match || twoKeyMatch || menuMatch)
       const composing = input.isComposing || input.key === 'Dead' || deadKey || input.modifiers.includes('altgr')
       if (input.type === 'keyDown') deadKey = input.key === 'Dead'
       if (recording || composing) {
@@ -208,7 +216,8 @@ export function installDesktopShortcuts(
       // never receive Ctrl+R, and on macOS the focused page takes Command+R before
       // the menu accelerator runs. page.refresh is registered on the same chord and
       // only refreshes a focused sidebar pane, so it would otherwise swallow the key.
-      if ((!match || key === pageRefreshKey) && isApplicationReloadChord(platform, input)) {
+      // Explicitly configured two-key bindings that end on KeyR keep precedence.
+      if (!twoKeyMatch && (!match || key === pageRefreshKey) && isApplicationReloadChord(platform, input)) {
         event.preventDefault()
         if (!contents.isDestroyed()) contents.reload()
         return

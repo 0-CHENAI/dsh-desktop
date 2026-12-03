@@ -1,6 +1,6 @@
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import gate from '../scripts/verify/verify-office-runtime.cjs'
 
@@ -120,5 +120,16 @@ describe('packaged Office gate', () => {
     expect(error.message).toBe('Office docx conversion did not produce PDF')
     expect(calls).toHaveLength(5)
     expect(await readFile(join(calls[0].options.cwd, 'docx.pdf'), 'utf8')).toBe('invalid')
+  })
+
+  it('resolves a relative DSH_OFFICE_SMOKE_DIAGNOSTICS_DIR to an absolute path for child commands', async () => {
+    const { resources, calls, run } = await fixture()
+    const relativeParent = relative(process.cwd(), join(resources, 'relative', 'diagnostics'))
+    vi.stubEnv('DSH_OFFICE_SMOKE_DIAGNOSTICS_DIR', relativeParent)
+    await run()
+    const scratch = calls[0].options.cwd
+    expect(isAbsolute(scratch)).toBe(true)
+    expect(dirname(scratch)).toBe(resolve(relativeParent))
+    expect(isAbsolute(calls[4].args[calls[4].args.indexOf('--output') + 1])).toBe(true)
   })
 })

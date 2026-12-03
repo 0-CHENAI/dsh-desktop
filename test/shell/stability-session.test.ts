@@ -80,6 +80,21 @@ describe('desktop stability session', () => {
     expect(hidden).toBe(false)
   })
 
+  it('allows true close during early quit and web-import prompt before startup finishes', async () => {
+    const { readFile } = await import('node:fs/promises')
+    const source = await readFile(join(import.meta.dirname, '../../src/main/shell/app.ts'), 'utf8')
+    const activateIndex = source.indexOf("app.on('activate'")
+    const importIndex = source.indexOf('offerWebHomeImport(')
+    const earlyQuitIndex = source.indexOf("app.on('before-quit', onEarlyQuit)")
+    const removeEarlyQuitIndex = source.indexOf("app.removeListener('before-quit', onEarlyQuit)")
+    expect(activateIndex).toBeGreaterThan(0)
+    expect(importIndex).toBeGreaterThan(activateIndex)
+    expect(earlyQuitIndex).toBeGreaterThan(0)
+    expect(earlyQuitIndex).toBeLessThan(importIndex)
+    expect(removeEarlyQuitIndex).toBeGreaterThan(importIndex)
+    expect(source).toContain('quitting: () => quitting || earlyQuitRequested || importPromptActive || stability.isQuitting()')
+  })
+
   it('asks the user to quit after the GPU process runs out of memory', async () => {
     const userData = await home()
     const order: string[] = []
