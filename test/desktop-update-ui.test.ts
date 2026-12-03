@@ -92,20 +92,28 @@ describe('desktop update presentation at the IPC boundary', () => {
       process.argv.splice(process.argv.indexOf(arg), 1)
     }
   })
+  const flushNoticeFrame = async (): Promise<void> => {
+    await Promise.resolve()
+    await new Promise<void>(resolve => {
+      if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(() => resolve())
+      else setTimeout(resolve, 0)
+    })
+  }
+
   it('defers an automatic update offer until all workbench notices close without dismissing the release', async () => {
     const ui = await mount(Promise.resolve(status('available', { manual: false, availableVersion: '1.1.0' })))
     const notice = document.createElement('aside')
     notice.setAttribute('data-dsh-workbench-notice', '')
     document.body.appendChild(notice)
-    await Promise.resolve()
+    await flushNoticeFrame()
     expect(ui.host.style.display).toBe('none')
     const details = notice.cloneNode() as HTMLElement
     document.body.appendChild(details)
     notice.remove()
-    await Promise.resolve()
+    await flushNoticeFrame()
     expect(ui.host.style.display).toBe('none')
     details.remove()
-    await Promise.resolve()
+    await flushNoticeFrame()
     expect(ui.host.style.display).toBe('block')
     expect(ui.shadow.querySelector('.title')?.textContent).toContain('1.1.0')
     expect(ipc.invoke).not.toHaveBeenCalledWith('updates:skip', expect.anything())
@@ -116,7 +124,7 @@ describe('desktop update presentation at the IPC boundary', () => {
     const notice = document.createElement('aside')
     notice.setAttribute('data-dsh-workbench-notice', '')
     document.body.appendChild(notice)
-    await Promise.resolve()
+    await flushNoticeFrame()
     ui.emit(status('available', { manual: true, availableVersion: '1.1.0', presentationId: 8 }))
     expect(ui.host.style.display).toBe('block')
     expect(ui.shadow.querySelector('[role="dialog"]')).not.toBeNull()

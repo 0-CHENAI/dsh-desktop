@@ -13,7 +13,7 @@ window.__ModuleLoader__.load({ id: 'dsh-desktop-office', factory: require => {
   Object.assign(zh, { externalData: '该模板包含外部数据链接，暂不支持导入。请改用无外部数据链接的 DOCX / XLSX 文件。', invalidTemplate: '无法读取该模板，请检查文件是否完整、未加密且不含宏或嵌入对象。', renderFailed: '模板预览生成失败，请重新选择文件或重试。', importTimeout: '模板处理超时，请重试或选择较小的文件。' })
   Object.assign(en, { externalData: 'This template contains external data links. Choose a DOCX / XLSX without external data links.', invalidTemplate: 'Cannot read this template. Check that it is intact, unencrypted, and contains no macros or embedded objects.', renderFailed: 'Could not prepare the template preview. Choose another file or retry.', importTimeout: 'Template processing timed out. Retry or choose a smaller file.' })
   const errorText = (message, t) => t(({ OFFICE_TEMPLATE_EXTERNAL_DATA: 'externalData', OFFICE_TEMPLATE_INVALID: 'invalidTemplate', OFFICE_TEMPLATE_RENDER_FAILED: 'renderFailed', OFFICE_TEMPLATE_TIMEOUT: 'importTimeout' })[message] ?? message)
-  const empty = Object.freeze({ templates: [], mode: null, selectedTemplateId: null, loaded: false, loading: false, busy: false, error: '' })
+  const empty = Object.freeze({ templates: [], mode: null, selectedTemplateId: null, loaded: false, loading: false, busy: false, importing: false, error: '' })
   const keyOf = id => id || staged
   const announce = (sessionId, mode) => window.dispatchEvent(new CustomEvent(EVENT, { detail: { sessionId, mode, origin: 'office' } }))
 
@@ -91,7 +91,7 @@ window.__ModuleLoader__.load({ id: 'dsh-desktop-office', factory: require => {
       this.bump(id); this.update(id, { mode: null, selectedTemplateId: null, engaged: false, busy: false, loading: false, error: '' })
       void this.load(id, true)
     }
-    reset() { this.libraryRequest?.abort(); this.libraryRequest = null; for (const request of this.requests.values()) request.abort(); this.requests.clear(); for (const key of this.states.keys()) { this.bump(key); this.update(key, { loaded: false, loading: false, busy: false }); void this.load(key === staged ? undefined : key, true) } }
+    reset() { this.libraryRequest?.abort(); this.libraryRequest = null; for (const request of this.requests.values()) request.abort(); this.requests.clear(); for (const key of this.states.keys()) { this.bump(key); this.update(key, { loaded: false, loading: false, busy: false, importing: false }); void this.load(key === staged ? undefined : key, true) } }
     dispose() { this.libraryRequest?.abort(); this.libraryRequest = null; for (const request of this.requests.values()) request.abort(); this.requests.clear(); this.listeners.clear() }
   }
   function useOffice(store, sessionId) {

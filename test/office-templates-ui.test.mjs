@@ -256,6 +256,36 @@ it('completes the current catalogue load when the connection resets during the f
   expect(container.querySelectorAll('[data-office-template]')).toHaveLength(2)
 })
 
+it('clears the importing state and banner when the connection resets during a template import', async () => {
+  const f = await fixture({ english: true })
+  await f.click('Word')
+  const releaseImport = f.hold('import')
+  let importPromise
+  await act(async () => {
+    importPromise = f.store.libraryChange('session-a', 'import', { mode: 'word', fileName: 'custom.docx', data: 'YQ==' })
+  })
+  const importCall = f.calls.find(call => call.endpoint === 'import')
+  expect(importCall).toBeDefined()
+  expect(f.store.snapshot('session-a').busy).toBe(true)
+  expect(f.store.snapshot('session-a').importing).toBe(true)
+  expect(container.querySelector('.dso-import-status')?.textContent).toContain('Importing and preparing preview…')
+
+  await f.reset()
+  expect(importCall.signal.aborted).toBe(true)
+  expect(f.store.snapshot('session-a').importing).toBe(false)
+  expect(f.store.snapshot('session-a').busy).toBe(false)
+  expect(container.querySelector('.dso-import-status')).toBeNull()
+
+  await releaseImport()
+  expect(await importPromise).toBe(false)
+  expect(f.store.snapshot('session-a').importing).toBe(false)
+  expect(f.store.snapshot('session-a').busy).toBe(false)
+  expect(container.querySelector('.dso-import-status')).toBeNull()
+
+  await f.click('Select example Official notice')
+  expect(f.store.snapshot('session-a').selectedTemplateId).toBe('government-notice')
+})
+
 it('selects a card directly and keeps the eye preview independent of selection', async () => {
   const f = await fixture(); await f.click('Word')
   await f.click('查看案例 中国现制咖啡市场调研报告')
