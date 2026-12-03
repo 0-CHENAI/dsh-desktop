@@ -1,3 +1,4 @@
+import { promisify } from 'node:util'
 import { describe, expect, it, vi } from 'vitest'
 import {
   applyWindowsHide,
@@ -189,6 +190,45 @@ describe('enforceWindowsChildProcessHide', () => {
         ['tool.exe', ['--flag'], { windowsHide: true }, cb],
         ['tool.exe', ['--flag'], { cwd: 'work', windowsHide: true }, cb],
         ['tool.exe', [], { cwd: 'work', windowsHide: true }, cb]
+      ])
+
+      const promisifiedExecCalls: unknown[][] = []
+      const promisifiedExecFileCalls: unknown[][] = []
+      const customExec = Object.assign(vi.fn(), {
+        [promisify.custom]: vi.fn((...callArgs: unknown[]) => {
+          promisifiedExecCalls.push(callArgs)
+          const p = Promise.resolve({ stdout: 'out', stderr: 'err' }) as Promise<{ stdout: string; stderr: string }> & { child: object }
+          p.child = { pid: 101 }
+          return p
+        })
+      })
+      const customExecFile = Object.assign(vi.fn(), {
+        [promisify.custom]: vi.fn((...callArgs: unknown[]) => {
+          promisifiedExecFileCalls.push(callArgs)
+          const p = Promise.resolve({ stdout: 'out', stderr: 'err' }) as Promise<{ stdout: string; stderr: string }> & { child: object }
+          p.child = { pid: 202 }
+          return p
+        })
+      })
+      const customCp = { ...fakeCp, exec: customExec, execFile: customExecFile } as any
+      enforceWindowsChildProcessHide(customCp, () => {})
+
+      const execAsync = promisify(customCp.exec)
+      const execPromise = execAsync('echo hi') as Promise<{ stdout: string; stderr: string }> & { child?: { pid: number } }
+      expect(execPromise.child).toEqual({ pid: 101 })
+      expect(promisifiedExecCalls).toEqual([['echo hi', { windowsHide: true }]])
+
+      const execFileAsync = promisify(customCp.execFile)
+      const efPromise1 = execFileAsync('tool.exe') as Promise<{ stdout: string; stderr: string }> & { child?: { pid: number } }
+      expect(efPromise1.child).toEqual({ pid: 202 })
+      execFileAsync('tool.exe', { cwd: 'work' })
+      execFileAsync('tool.exe', ['--flag'])
+      execFileAsync('tool.exe', ['--flag'], { cwd: 'work', windowsHide: false })
+      expect(promisifiedExecFileCalls).toEqual([
+        ['tool.exe', [], { windowsHide: true }],
+        ['tool.exe', [], { cwd: 'work', windowsHide: true }],
+        ['tool.exe', ['--flag'], { windowsHide: true }],
+        ['tool.exe', ['--flag'], { cwd: 'work', windowsHide: false }]
       ])
     } finally {
       Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true })

@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
 /**
  * Set on the Host after a hidden console is attached. Job runner spawns read
@@ -66,6 +67,15 @@ export function enforceWindowsChildProcessHide(cp = childProcess, sync = syncBui
     }
     return originalExec.call(this, command, applyWindowsHide(options), callback)
   }
+  if (typeof originalExec[promisify.custom] === 'function') {
+    const originalExecPromisified = originalExec[promisify.custom]
+    Object.defineProperty(cp.exec, promisify.custom, {
+      configurable: true,
+      value: function patchedExecPromisified(command, options) {
+        return originalExecPromisified.call(this, command, applyWindowsHide(options))
+      }
+    })
+  }
 
   cp.execSync = function patchedExecSync(command, options) {
     return originalExecSync.call(this, command, applyWindowsHide(options))
@@ -91,6 +101,21 @@ export function enforceWindowsChildProcessHide(cp = childProcess, sync = syncBui
       return originalExecFile.call(this, file, [], applyWindowsHide(args), options)
     }
     return originalExecFile.call(this, file, [], applyWindowsHide(args), callback)
+  }
+  if (typeof originalExecFile[promisify.custom] === 'function') {
+    const originalExecFilePromisified = originalExecFile[promisify.custom]
+    Object.defineProperty(cp.execFile, promisify.custom, {
+      configurable: true,
+      value: function patchedExecFilePromisified(file, args, options) {
+        if (Array.isArray(args)) {
+          return originalExecFilePromisified.call(this, file, args, applyWindowsHide(options))
+        }
+        if (args == null) {
+          return originalExecFilePromisified.call(this, file, [], applyWindowsHide(options))
+        }
+        return originalExecFilePromisified.call(this, file, [], applyWindowsHide(args))
+      }
+    })
   }
 
   cp.execFileSync = function patchedExecFileSync(file, args, options) {
