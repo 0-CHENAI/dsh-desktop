@@ -167,6 +167,29 @@ describe('enforceWindowsChildProcessHide', () => {
 
       fakeCp.spawn('codex.exe', ['--version'], { windowsHide: false })
       expect(capturedOptions).toEqual({ windowsHide: false })
+
+      const cb = vi.fn()
+      const execFileCalls: unknown[][] = []
+      const realExecFileCp = {
+        ...fakeCp,
+        execFile: vi.fn((...callArgs: unknown[]) => { execFileCalls.push(callArgs); return {} })
+      } as any
+      enforceWindowsChildProcessHide(realExecFileCp, () => {})
+
+      realExecFileCp.execFile('tool.exe', cb)
+      realExecFileCp.execFile('tool.exe', { cwd: 'work' }, cb)
+      realExecFileCp.execFile('tool.exe', { cwd: 'work', windowsHide: false }, cb)
+      realExecFileCp.execFile('tool.exe', ['--flag'], cb)
+      realExecFileCp.execFile('tool.exe', ['--flag'], { cwd: 'work' }, cb)
+      realExecFileCp.execFile('tool.exe', undefined, { cwd: 'work' }, cb)
+      expect(execFileCalls).toEqual([
+        ['tool.exe', [], { windowsHide: true }, cb],
+        ['tool.exe', [], { cwd: 'work', windowsHide: true }, cb],
+        ['tool.exe', [], { cwd: 'work', windowsHide: false }, cb],
+        ['tool.exe', ['--flag'], { windowsHide: true }, cb],
+        ['tool.exe', ['--flag'], { cwd: 'work', windowsHide: true }, cb],
+        ['tool.exe', [], { cwd: 'work', windowsHide: true }, cb]
+      ])
     } finally {
       Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true })
     }

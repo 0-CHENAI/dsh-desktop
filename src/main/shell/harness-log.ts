@@ -51,12 +51,12 @@ export class HarnessLog {
   }
 
   writeProcessOutput(source: 'stdout' | 'stderr', chunk: string): void {
-    const combined = `${this.remainders[source]}${redactHostOutput(chunk)}`
+    const combined = `${this.remainders[source]}${chunk}`
     const parts = combined.split(/\r?\n/)
     this.remainders[source] = parts.pop() ?? ''
     for (const line of parts) {
       if (line.length === 0) continue
-      this.writeLine(`[${source}] ${line}`)
+      this.writeLine(`[${source}] ${redactHostOutput(line)}`)
     }
   }
 
@@ -66,7 +66,7 @@ export class HarnessLog {
       const line = this.remainders[source]
       this.remainders[source] = ''
       if (line.length === 0) continue
-      this.writeLine(`[${source}] ${line}`)
+      this.writeLine(`[${source}] ${redactHostOutput(line)}`)
     }
   }
 

@@ -73,12 +73,24 @@ export function enforceWindowsChildProcessHide(cp = childProcess, sync = syncBui
 
   cp.execFile = function patchedExecFile(file, args, options, callback) {
     if (typeof args === 'function') {
-      return originalExecFile.call(this, file, applyWindowsHide(undefined), undefined, args)
+      return originalExecFile.call(this, file, [], applyWindowsHide(undefined), args)
+    }
+    if (Array.isArray(args)) {
+      if (typeof options === 'function') {
+        return originalExecFile.call(this, file, args, applyWindowsHide(undefined), options)
+      }
+      return originalExecFile.call(this, file, args, applyWindowsHide(options), callback)
+    }
+    if (args == null) {
+      if (typeof options === 'function') {
+        return originalExecFile.call(this, file, [], applyWindowsHide(undefined), options)
+      }
+      return originalExecFile.call(this, file, [], applyWindowsHide(options), callback)
     }
     if (typeof options === 'function') {
-      return originalExecFile.call(this, file, args, applyWindowsHide(undefined), options)
+      return originalExecFile.call(this, file, [], applyWindowsHide(args), options)
     }
-    return originalExecFile.call(this, file, args, applyWindowsHide(options), callback)
+    return originalExecFile.call(this, file, [], applyWindowsHide(args), callback)
   }
 
   cp.execFileSync = function patchedExecFileSync(file, args, options) {
