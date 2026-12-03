@@ -9,7 +9,7 @@ import { expect, it, vi } from 'vitest'
 it('portals the installed model tooltip out of clipped rows and cleans it on scroll and unmount', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const source = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-settings-models/lib/client.js', 'utf8')
-    .replace('exports.apply = apply;', 'exports.toggle = ModelImageInputToggle; exports.apply = apply;')
+    .replace(/exports\.apply\s*=\s*apply;/, 'exports.toggle = ModelImageInputToggle; exports.apply = apply;')
   let Toggle
   const vendors = { react: React, 'react-dom': ReactDOM, 'react/jsx-runtime': jsxRuntime,
     '@deepseek-ai/dsh-client-ui-primitives': {}, '@deepseek-ai/dsh-client-store': {} }

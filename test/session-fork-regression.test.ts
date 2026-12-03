@@ -89,14 +89,20 @@ describe('issue #96 session branching', () => {
 
   it.each([false, true])('opens a successful fork or reports failure (failed=%s)', async (failed) => {
     const source = await readFile('node_modules/@deepseek-ai/dsh-client-ui-chat/lib/client.js', 'utf8')
-    const start = source.lastIndexOf('forkAt: (seq) => {')
-    const end = source.indexOf('\n\t\t\t\t\t\t\t}', start)
-    expect(start).toBeGreaterThan(0)
+    const match = source.match(/forkAt:\s*\(?seq\)?\s*=>\s*\{/)
+    expect(match).not.toBeNull()
+    const start = match!.index!
+    let depth = 0
+    let end = source.indexOf('{', start)
+    for (; end < source.length; end += 1) {
+      if (source[end] === '{') depth += 1
+      else if (source[end] === '}' && --depth === 0) break
+    }
     expect(end).toBeGreaterThan(start)
     const open = vi.fn()
     const alert = vi.fn()
     const fork = failed ? vi.fn().mockRejectedValue(new Error('failed')) : vi.fn().mockResolvedValue('child')
-    const actions = runInNewContext(`({${source.slice(start, end)}\n}})`, {
+    const actions = runInNewContext(`({${source.slice(start, end + 1)}})`, {
       ctx: { sessions: { fork }, uiWorkspace: { openSession: open } }, chat: { getSnapshot: () => ({ timeline: { turns: new Map() } }) }, sessionId: 'source', window: { alert },
       console: { error: vi.fn() }, t: (key: string) => key
     })

@@ -1,0 +1,2271 @@
+diff --git a/node_modules/@deepseek-ai/dsh-client-modules/lib/client.js b/node_modules/@deepseek-ai/dsh-client-modules/lib/client.js
+index 2a5e5f88..2c0eb33b 100644
+--- a/node_modules/@deepseek-ai/dsh-client-modules/lib/client.js
++++ b/node_modules/@deepseek-ai/dsh-client-modules/lib/client.js
+@@ -1,3 +1,3 @@
+ 
+-window.__ModuleLoader__.load({id:`@deepseek-ai/dsh-client-modules`,factory:require=>{var module={exports:{}};var exports=module.exports;Object.defineProperty(exports,Symbol.toStringTag,{value:`Module`});function optionalStringArray(subject,field,value){if(value===void 0)return void 0;if(!Array.isArray(value)||value.some(item=>typeof item!==`string`))throw new Error(`client-modules: ${subject} ${field} must be a string array`);return value}function parseDshClient(pkgName,value){if(value===void 0)return void 0;if(typeof value!==`object`||value===null)throw new Error(`client-modules: ${pkgName} has a non-object dsh.client declaration`);const decl=value;if(typeof decl.platform!==`string`)throw new Error(`client-modules: ${pkgName} dsh.client.platform must be a string`);const inject=optionalStringArray(pkgName,`dsh.client.inject`,decl.inject);const external=optionalStringArray(pkgName,`dsh.client.external`,decl.external);if(decl.immediately!==void 0&&typeof decl.immediately!==`boolean`)throw new Error(`client-modules: ${pkgName} dsh.client.immediately must be a boolean`);return{platform:decl.platform,...inject!==void 0?{inject}:{},...external!==void 0?{external}:{},...decl.immediately!==void 0?{immediately:decl.immediately}:{}}}function exactPackageSpecifier(specifier){if(specifier.startsWith(`@`)){const parts=specifier.split(`/`);return parts.length===2&&parts.every(Boolean)?specifier:void 0}return specifier.length>0&&!specifier.includes(`/`)&&!specifier.includes(`:`)?specifier:void 0}function stripClientSuffix(spec){return spec.endsWith(`/client`)?spec.slice(0,-7):spec}function parseBootManifest(wire){if(typeof wire!==`object`||wire===null)throw new Error(`client-modules: window.__DSH_BOOT__ is missing or not an object`);const graph=wire;if(typeof graph.rev!==`string`)throw new Error(`client-modules: boot manifest rev must be a string`);const release=decodeRelease(graph.release);if(release===null)throw new Error(`client-modules: boot manifest release must carry a string version and an optional string commit`);if(!Array.isArray(graph.entries))throw new Error(`client-modules: boot manifest entries must be an array`);if(!Array.isArray(graph.batches))throw new Error(`client-modules: boot manifest batches must be an array`);const moduleFields=[];const plugins=[];const seenEntryIds=new Set;for(const value of graph.entries){if(typeof value!==`object`||value===null)throw new Error(`client-modules: boot manifest entry is not an object`);const row=value;const where=typeof row.id===`string`?`"${row.id}"`:JSON.stringify(row);if(typeof row.id!==`string`||typeof row.url!==`string`||typeof row.rev!==`string`)throw new Error(`client-modules: boot manifest entry ${where} must carry string id/url/rev`);if(seenEntryIds.has(row.id))throw new Error(`client-modules: duplicate graph entry "${row.id}"`);seenEntryIds.add(row.id);const subject=`boot manifest entry ${where}`;const inject=optionalStringArray(subject,`inject`,row.inject);const external=optionalStringArray(subject,`external`,row.external);if(row.immediately!==void 0&&typeof row.immediately!==`boolean`)throw new Error(`client-modules: boot manifest entry ${where} immediately must be a boolean`);moduleFields.push({id:row.id,url:row.url,rev:row.rev,inject:inject===void 0?[]:[...inject],external:external===void 0?[]:[...external]});plugins.push({id:row.id,inject:inject===void 0?[]:[...inject],immediately:row.immediately===true})}const entryIds=new Set(moduleFields.map(row=>row.id));const initialUrls=new Map;const batchUrls=new Set;for(const value of graph.batches){if(typeof value!==`object`||value===null)throw new Error(`client-modules: boot manifest batch is not an object`);const batch=value;const phase=batch.phase;if(phase!==`bootstrap`&&phase!==`application`)throw new Error(`client-modules: boot manifest batch phase must be "bootstrap" or "application", received ${JSON.stringify(phase)}`);if(typeof batch.url!==`string`||typeof batch.rev!==`string`)throw new Error(`client-modules: boot manifest ${phase} batch must carry string url/rev`);if(batchUrls.has(batch.url))throw new Error(`client-modules: boot manifest carries duplicate batch URL ${JSON.stringify(batch.url)}`);batchUrls.add(batch.url);const entries=optionalStringArray(`boot manifest ${phase} batch`,`entries`,batch.entries);if(entries===void 0||entries.length===0)throw new Error(`client-modules: boot manifest ${phase} batch entries must be a non-empty string array`);for(const id of entries){if(!entryIds.has(id))throw new Error(`client-modules: boot manifest ${phase} batch names unknown entry "${id}"`);if(initialUrls.has(id))throw new Error(`client-modules: boot manifest entry "${id}" belongs to more than one batch`);initialUrls.set(id,batch.url)}}const modules=moduleFields.map(row=>{const initialUrl=initialUrls.get(row.id);if(initialUrl===void 0)throw new Error(`client-modules: boot manifest entry "${row.id}" belongs to no initial-load batch`);return{...row,initialUrl}});return{rev:graph.rev,...release===void 0?{}:{release},modules,plugins}}function decodeRelease(value){if(value===void 0)return void 0;const release=typeof value===`object`&&value!==null?value:void 0;const commit=release?.commit;if(release===void 0||typeof release.version!==`string`||commit!==void 0&&typeof commit!==`string`)return null;return{version:release.version,...commit===void 0?{}:{commit}}}function readRelease(wire){if(typeof wire!==`object`||wire===null)return void 0;return decodeRelease(wire.release)??void 0}function notifySubscribers(listeners,label){for(const listener of[...listeners])try{listener()}catch(error){console.error(`client-modules: ${label} subscriber failed`,error)}}function sameRelease(left,right){return left?.version===right?.version&&left?.commit===right?.commit}function describeRelease(release){return release===void 0?`none`:JSON.stringify(release)}var ReleaseChangeGate=class{page;change={getSnapshot:()=>this.snapshot,subscribe:listener=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener)}}};snapshot;listeners=new Set;host;dismissed;constructor(page){this.page=page;this.host=page}get matches(){return sameRelease(this.host,this.page)}observe(release){const previous=this.host;this.host=release;if(this.matches||this.dismissed!==void 0&&sameRelease(release,this.dismissed.release)){if(this.snapshot!==void 0)this.publish(void 0)}else if(this.snapshot===void 0||!sameRelease(this.snapshot.host,release)){console.warn(`client-modules: Host release changed from ${describeRelease(previous)} to ${describeRelease(release)}; plugin updates pause until this page reloads`);this.publish({page:this.page,previous,host:release})}return this.matches}dismiss(){if(this.snapshot===void 0)return;this.dismissed={release:this.host};this.publish(void 0)}publish(snapshot){this.snapshot=snapshot;notifySubscribers(this.listeners,`release change`)}};async function tearDownEntryFiber(entry){const fiber=entry.fiber;if(fiber===void 0)return;const runtime=fiber.runtime;if(runtime!==null)entry.ctx.registry.delete(runtime.callback);while(fiber.inertia!==void 0)await fiber.inertia;delete entry.fiber}function removeOwnedStyles(id){if(typeof document===`undefined`)return;for(const el of document.querySelectorAll(`style[data-plugin]`))if(el.getAttribute(`data-plugin`)===id)el.remove()}const ACTIVE=2;const FAILED=3;function entryTargets(manifest){return JSON.stringify(manifest.modules.map(row=>[row.id,row.rev,row.inject,row.external]))}var ClientEntries=class{modules;index;state={getSnapshot:()=>this.snapshot,subscribe:listener=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener)}}};snapshot={syncing:false,failures:[]};listeners=new Set;release;managed=new Map;revisions=new Map;loader;queue=Promise.resolve();desired;generation=0;stopped=false;constructor(modules,index){this.modules=modules;this.index=index;this.desired=modules.manifest;this.release=new ReleaseChangeGate(modules.manifest.release)}get releaseChange(){return this.release.change}dismissRelease(){this.release.dismiss()}start(loader,manifest){if(this.loader!==void 0)throw new Error(`client-modules: entries already started`);this.loader=loader;this.desired=manifest;loader.ctx.effect(()=>()=>{this.stopped=true;this.generation++;return this.queue},`client-modules: entry reconciliation`);return this.enqueue(async()=>{await Promise.all(this.desired.plugins.map(async({id})=>{await this.create(loader,id).catch(error=>{loader.ctx.logger.error(error)})}));await loader.await();for(const row of this.modules.manifest.modules)this.revisions.set(row.id,row.rev)})}sync(graph){if(!this.release.observe(readRelease(graph)))return Promise.resolve();const manifest=parseBootManifest(graph);if(entryTargets(manifest)!==entryTargets(this.desired))this.generation++;this.desired=manifest;const generation=this.generation;return this.enqueue(()=>this.reconcile(generation))}retry(){const generation=++this.generation;return this.enqueue(()=>this.reconcile(generation))}reload(id,rev){if(!this.release.matches)return Promise.resolve();this.desired={...this.desired,modules:this.desired.modules.map(row=>row.id===id?{...row,rev}:row)};return this.enqueue(async()=>{const desired=this.desired.modules.find(row=>row.id===id);if(this.stopped||desired===void 0)return;const entry=this.managed.get(id);if(entry===void 0){this.modules.invalidate(id,desired.rev);removeOwnedStyles(id);await this.reconcile(this.generation);return}if(this.revisions.get(id)===rev)return;this.publish({syncing:true,failures:this.snapshot.failures.filter(failure=>failure.id!==id)});await this.replace(entry,id,rev,this.generation);this.publish({syncing:false,failures:this.snapshot.failures})},id)}publish(snapshot){this.snapshot=snapshot;notifySubscribers(this.listeners,`synchronization`)}enqueue(task,subject=`graph`){const run=this.queue.then(task);this.queue=run.then(()=>void 0,error=>{this.publish({syncing:false,failures:[...this.snapshot.failures.filter(failure=>failure.id!==subject),{id:subject,message:String(error)}]})});return run}current(generation){return!this.stopped&&generation===this.generation}async create(loader,id){const options={name:id};const entryId=loader.ensureId(options);try{await loader.create(options)}finally{this.managed.set(id,loader.resolve(entryId))}}async replace(entry,id,rev,generation){this.index.invalidateForReplacement(id,rev);await this.modules.prefetch(id);if(!this.current(generation))return;await tearDownEntryFiber(entry);removeOwnedStyles(id);if(!this.current(generation))return;await this.modules.import(id,``,{});if(!this.current(generation))return;await entry.refresh();await entry.fiber?.await();if(entry.fiber===void 0)throw new Error(`client-modules: ${id} import failed (see console)`);this.revisions.set(id,rev)}async reconcile(generation){if(!this.current(generation))return;const loader=this.loader;if(loader===void 0)throw new Error(`client-modules: entries have not started`);const manifest=this.desired;this.publish({syncing:true,failures:[]});const failures=[];this.index.update(manifest,this.managed.keys());const wanted=new Set(manifest.plugins.map(row=>row.id));for(const[id,entry]of this.managed){if(wanted.has(id))continue;const fiber=entry.fiber;loader.remove(entry.id);this.managed.delete(id);this.revisions.delete(id);while(fiber?.inertia!==void 0)await fiber.inertia}for(const row of manifest.modules){if(!this.current(generation))break;try{const entry=this.managed.get(row.id);if(entry===void 0){await this.modules.prefetch(row.id);if(!this.current(generation))break;await this.modules.import(row.id,``,{});if(!this.current(generation))break;await this.create(loader,row.id);this.revisions.set(row.id,row.rev)}else if(this.revisions.get(row.id)!==row.rev)await this.replace(entry,row.id,row.rev,generation);else if(entry.fiber===void 0)await this.replace(entry,row.id,row.rev,generation);else if(entry.fiber.state===FAILED)await entry.fiber.update(entry.options.config,true)}catch(error){failures.push({id:row.id,message:String(error)})}}await loader.await();for(const[id,entry]of this.managed){if(failures.some(failure=>failure.id===id))continue;if(entry.fiber?.state===ACTIVE)continue;try{if(entry.fiber===void 0)throw new Error(`client-modules: ${id} import failed (see console)`);await entry.fiber.await();failures.push({id,message:`client-modules: ${id} is waiting for activation`})}catch(error){failures.push({id,message:String(error)})}}this.index.prune([...loader.entries()].map(entry=>entry.options.name));if(this.current(generation))this.publish({syncing:false,failures})}};const defaultLoadBundle=url=>new Promise((resolve,reject)=>{const el=document.createElement(`script`);el.async=true;el.src=url;el.addEventListener(`load`,()=>{el.remove();resolve()},{once:true});el.addEventListener(`error`,()=>{el.remove();reject(new Error(`client-modules: bundle script ${url} failed to load`))},{once:true});document.head.append(el)});function atRevision(url,rev){if(!/[?&]rev=[^&#]*/.test(url))throw new Error(`client-modules: bundle URL ${url} has no revision`);return url.replace(/([?&]rev=)[^&#]*/,`$1${encodeURIComponent(rev)}`)}const CLIENT_CHUNK=/^client\.[A-Za-z0-9][A-Za-z0-9._-]*\.js$/;function describeError(error){return error instanceof Error?error.message:String(error)}function chunkId(ownerId,fileName){return`${ownerId}/${fileName}`}function chunkUrl(row,fileName,rev){const url=atRevision(row.url,rev);const resourceStart=url.indexOf(`/??`);const revisionStart=url.indexOf(`&rev=`,resourceStart+3);if((resourceStart<0||revisionStart<0?void 0:url.slice(resourceStart+3,revisionStart))!==`${row.id}/client.js`)throw new Error(`client-modules: cannot resolve chunk ${JSON.stringify(fileName)} from bundle URL ${url}`);return`${url.slice(0,resourceStart)}/${row.id}/${fileName}?${url.slice(revisionStart+1)}`}const untaggedStyles=()=>typeof document===`undefined`?new Set:new Set(document.querySelectorAll(`style:not([data-plugin])`));const claimStyles=(id,before)=>{if(typeof document===`undefined`)return[];for(const el of untaggedStyles())if(!before.has(el))el.setAttribute(`data-plugin`,id);const owned=[];for(const el of document.querySelectorAll(`style[data-plugin=${JSON.stringify(id)}]`))owned.push(el.getAttribute(`data-plugin-css`)??id);return owned};var ClientModuleSystem=class{version=`client`;manifest;entries;loadCache=new Map;seed;factories=new Map;bootstrapIds=new Set;pendingArrival=new Map;generations=new Map;reloadTargets=new Map;materializing=new Set;graphRows=new Map;loadBundle;resolveAsset;importErrors=new Map;failedBundleUrls=new Set;executedBundleUrls=new Set;constructor(options){this.manifest=options.manifest;this.entries=new ClientEntries(this,{update:(manifest,managed)=>{this.updateManifest(manifest,managed)},invalidateForReplacement:(id,rev)=>{if(this.bootstrapIds.has(id))throw new Error(`client-modules: replacing bootstrap module ${id} requires a page reload`);this.invalidate(id,rev)},prune:roots=>{this.prune(roots)}});this.seed=new Map(Object.entries(options.staticModules));this.loadBundle=options.loadBundle??defaultLoadBundle;this.resolveAsset=options.resolveAsset??(reference=>reference);for(const row of options.manifest.modules)this.graphRows.set(row.id,row);const bootstrapId=stripClientSuffix(options.bootstrapModule.id);this.bootstrapIds.add(bootstrapId);this.loadCache.set(bootstrapId,{id:bootstrapId,exports:options.bootstrapModule.exports,styles:[],edges:new Set});const target=options.registrationTarget;if(target.mode!==`queue`)throw new Error(`client-modules: window.__ModuleLoader__.create called after module-system boot`);const pending=target.pendingQueue.splice(0);target.mode=`live`;target.load=registration=>{this.register(registration)};for(const registration of pending)target.load(registration)}register(registration){const ownerId=stripClientSuffix(registration.id);if(registration.chunk!==void 0&&!CLIENT_CHUNK.test(registration.chunk))throw new Error(`client-modules: invalid package-local chunk ${JSON.stringify(registration.chunk)}`);const id=registration.chunk===void 0?ownerId:chunkId(ownerId,registration.chunk);if(this.bootstrapIds.has(id)||this.factories.has(id)){const registrationName=registration.chunk===void 0?registration.id:id;throw new Error(`client-modules: duplicate factory registration for "${registrationName}" (bundle executed twice without invalidate?)`)}this.factories.set(id,{factory:registration.factory,rev:this.reloadTargets.get(ownerId)?.rev??this.graphRows.get(ownerId)?.rev})}loadShared(url){let transport=this.pendingArrival.get(url);if(transport===void 0){transport=this.loadBundle(url).then(()=>{this.executedBundleUrls.add(url)}).finally(()=>{this.pendingArrival.delete(url)});this.pendingArrival.set(url,transport)}return transport}async arrive(row){const{id}=row;if(this.loadCache.has(id)||this.factories.has(id))return;const reload=this.reloadTargets.get(id);const preferred=reload?.url??row.initialUrl;const fallback=reload===void 0&&row.url!==preferred?row.url:void 0;const failures=[];const attempt=async url=>{try{await this.loadShared(url)}catch(error){failures.push(`${url}: ${describeError(error)}`);return`transport-failed`}if(this.factories.has(id))return`registered`;failures.push(`${url}: loaded without registering "${id}" via __ModuleLoader__.load`);return`not-registered`};let outcome=`transport-failed`;if(this.failedBundleUrls.has(preferred))failures.push(`${preferred}: skipped after an earlier failure of this bundle`);else if(fallback!==void 0&&this.executedBundleUrls.has(preferred)){failures.push(`${preferred}: already executed without registering "${id}"`);outcome=`not-registered`;this.failedBundleUrls.add(preferred)}else{outcome=await attempt(preferred);if(outcome===`transport-failed`)outcome=await attempt(preferred);if(outcome!==`registered`&&fallback!==void 0)this.failedBundleUrls.add(preferred)}if(outcome!==`registered`&&fallback!==void 0)outcome=await attempt(fallback);if(outcome!==`registered`)throw new Error(`client-modules: could not load "${id}": ${failures.join(`; `)}`);if(reload!==void 0&&this.reloadTargets.get(id)===reload)this.reloadTargets.delete(id)}async arriveGraphRow(row,open=[],visited=new Set){const cycleStart=open.indexOf(row.id);if(cycleStart!==-1)throw new Error(`client-modules: module arrival cycle ${[...open.slice(cycleStart),row.id].join(` -> `)} (the host must reject this graph before serving it)`);if(visited.has(row.id))return;visited.add(row.id);const next=[...open,row.id];for(const request of row.external){const id=stripClientSuffix(request);if(this.seed.has(request)||this.loadCache.has(id))continue;const dependency=this.graphRows.get(id);if(dependency!==void 0)await this.arriveDependency(row.id,dependency,next,visited)}for(const packageName of row.inject){const dependency=this.graphRows.get(packageName);if(dependency!==void 0)await this.arriveDependency(row.id,dependency,[],visited)}await this.arrive(row)}async arriveDependency(consumerId,dependency,open,visited){try{await this.arriveGraphRow(dependency,open,visited)}catch(error){throw new Error(`client-modules: "${consumerId}" not loaded because dependency "${dependency.id}" failed: ${describeError(error)}`,{cause:error})}}materialize(id,ownerId=id){const existing=this.loadCache.get(id);if(existing!==void 0)return existing;const registered=this.factories.get(id);if(registered===void 0)throw new Error(`client-modules: no registered factory for "${id}"`);if(this.materializing.has(id))throw new Error(`client-modules: require cycle through "${id}" (factory-form CJS cannot deliver partial exports)`);this.materializing.add(id);const before=untaggedStyles();try{const edges=new Set;const record={id,exports:registered.factory(this.makeRequire(ownerId,edges)),styles:claimStyles(ownerId,before),edges};this.loadCache.set(id,record);return record}catch(error){claimStyles(ownerId,before);removeOwnedStyles(ownerId);throw error}finally{this.materializing.delete(id)}}makeRequire(ownerId,edges){const require=spec=>{edges.add(spec);if(this.seed.has(spec))return this.seed.get(spec);const id=stripClientSuffix(spec);const record=this.loadCache.get(id);if(record!==void 0)return record.exports;if(this.factories.has(id))return this.materialize(id).exports;throw new Error(`client-modules: require("${spec}") missed the module table — not a platform seed word, not a materialized module, and no registered package factory (a build-time externals drift, or a dynamic dependency that did not arrive)`)};require.asset=reference=>this.resolveAsset(reference);require.async=async spec=>{edges.add(spec);if(!spec.startsWith(`./`))return await this.import(spec);const fileName=spec.slice(2);if(!CLIENT_CHUNK.test(fileName))throw new Error(`client-modules: invalid relative chunk request ${JSON.stringify(spec)}`);return await this.importChunk(ownerId,fileName)};return require}async importChunk(ownerId,fileName){const id=chunkId(ownerId,fileName);const existing=this.loadCache.get(id);if(existing!==void 0)return existing.exports;if(!this.factories.has(id)){const generation=this.generations.get(ownerId)??0;const row=this.graphRows.get(ownerId);if(row===void 0)throw new Error(`client-modules: chunk owner "${ownerId}" is not a boot graph entry`);const url=chunkUrl(row,fileName,this.factories.get(ownerId)?.rev??this.reloadTargets.get(ownerId)?.rev??row.rev);let transport=this.pendingArrival.get(url);if(transport===void 0){transport=this.loadBundle(url).finally(()=>{this.pendingArrival.delete(url)});this.pendingArrival.set(url,transport)}await transport;if((this.generations.get(ownerId)??0)!==generation){this.factories.delete(id);this.loadCache.delete(id);return await this.importChunk(ownerId,fileName)}if(!this.factories.has(id))throw new Error(`client-modules: bundle ${url} loaded without registering "${id}" via __ModuleLoader__.load`)}return this.materialize(id,ownerId).exports}async import(specifier){if(this.seed.has(specifier))return this.seed.get(specifier);const id=stripClientSuffix(specifier);const existing=this.loadCache.get(id);if(existing!==void 0)return existing.exports;const row=this.graphRows.get(id);if(row===void 0){if(this.factories.has(id))return this.materialize(id).exports;throw new Error(`client-modules: cannot resolve "${specifier}" — not a seed word, not a materialized module, and not a row in the boot graph (the runtime mirror of the bundle purity gate)`)}return this.recordingImportError(id,async()=>{await this.arriveGraphRow(row);return this.materialize(id).exports})}async prefetch(id){const normalized=stripClientSuffix(id);if(this.loadCache.has(normalized))return;const row=this.graphRows.get(normalized);if(row===void 0)throw new Error(`client-modules: prefetch("${id}") — not a graph entry`);await this.recordingImportError(normalized,()=>this.arriveGraphRow(row))}importError(id){return this.importErrors.get(stripClientSuffix(id))}async recordingImportError(id,operation){try{const result=await operation();this.importErrors.delete(id);return result}catch(error){this.importErrors.set(id,error instanceof Error?error:new Error(describeError(error)));throw error}}updateManifest(manifest,managed){for(const id of this.bootstrapIds)if(this.manifest.modules.some(row=>row.id===id)&&!manifest.modules.some(row=>row.id===id))throw new Error(`client-modules: removing bootstrap module ${id} requires a page reload`);const owned=new Set(managed);for(const row of manifest.modules){this.graphRows.set(row.id,{...row,initialUrl:row.url});const cachedRevision=this.factories.get(row.id)?.rev??this.reloadTargets.get(row.id)?.rev;if(!owned.has(row.id)&&cachedRevision!==void 0&&cachedRevision!==row.rev){this.invalidate(row.id,row.rev);removeOwnedStyles(row.id)}}this.manifest=manifest}prune(roots){const retained=new Set(this.bootstrapIds);const visit=specifier=>{const id=stripClientSuffix(specifier);if(retained.has(id))return;retained.add(id);const row=this.graphRows.get(id);for(const request of[...row?.external??[],...row?.inject??[],...this.loadCache.get(id)?.edges??[]])visit(request)};for(const row of this.manifest.modules)visit(row.id);for(const id of roots)visit(id);for(const id of this.graphRows.keys()){if(retained.has(id))continue;this.graphRows.delete(id);this.invalidate(id);removeOwnedStyles(id)}}invalidate(id,rev){const normalized=stripClientSuffix(id);if(this.bootstrapIds.has(normalized))return;this.importErrors.delete(normalized);this.generations.set(normalized,(this.generations.get(normalized)??0)+1);const row=this.graphRows.get(normalized);if(row!==void 0){const revision=rev??row.rev;this.reloadTargets.set(normalized,{url:atRevision(row.url,revision),rev:revision})}else this.reloadTargets.delete(normalized);for(const key of this.factories.keys())if(key===normalized||key.startsWith(`${normalized}/client.`))this.factories.delete(key);for(const key of this.loadCache.keys())if(key===normalized||key.startsWith(`${normalized}/client.`))this.loadCache.delete(key)}};function createClientModuleSystem(target,bootstrapModule,options){return new ClientModuleSystem({manifest:parseBootManifest(options.boot),staticModules:options.staticModules,registrationTarget:target,bootstrapModule,...options.loadBundle===void 0?{}:{loadBundle:options.loadBundle},...options.resolveAsset===void 0?{}:{resolveAsset:options.resolveAsset}})}const inject=[`loader`];function apply(ctx){const modules=ctx.loader.internal;if(modules?.version!==`client`)throw new Error(`client-modules: the Loader has no client module system`);ctx.reflect.provide(`modules`,modules)}exports.ClientModuleSystem=ClientModuleSystem;exports.apply=apply;exports.createClientModuleSystem=createClientModuleSystem;exports.exactPackageSpecifier=exactPackageSpecifier;exports.inject=inject;exports.parseBootManifest=parseBootManifest;exports.parseDshClient=parseDshClient;exports.stripClientSuffix=stripClientSuffix;exports.tearDownEntryFiber=tearDownEntryFiber;return module.exports}});
++window.__ModuleLoader__.load({id:`@deepseek-ai/dsh-client-modules`,factory:require=>{var module={exports:{}};var exports=module.exports;Object.defineProperty(exports,Symbol.toStringTag,{value:`Module`});function optionalStringArray(subject,field,value){if(value===void 0)return void 0;if(!Array.isArray(value)||value.some(item=>typeof item!==`string`))throw new Error(`client-modules: ${subject} ${field} must be a string array`);return value}function parseDshClient(pkgName,value){if(value===void 0)return void 0;if(typeof value!==`object`||value===null)throw new Error(`client-modules: ${pkgName} has a non-object dsh.client declaration`);const decl=value;if(typeof decl.platform!==`string`)throw new Error(`client-modules: ${pkgName} dsh.client.platform must be a string`);const inject=optionalStringArray(pkgName,`dsh.client.inject`,decl.inject);const external=optionalStringArray(pkgName,`dsh.client.external`,decl.external);if(decl.immediately!==void 0&&typeof decl.immediately!==`boolean`)throw new Error(`client-modules: ${pkgName} dsh.client.immediately must be a boolean`);return{platform:decl.platform,...inject!==void 0?{inject}:{},...external!==void 0?{external}:{},...decl.immediately!==void 0?{immediately:decl.immediately}:{}}}function exactPackageSpecifier(specifier){if(specifier.startsWith(`@`)){const parts=specifier.split(`/`);return parts.length===2&&parts.every(Boolean)?specifier:void 0}return specifier.length>0&&!specifier.includes(`/`)&&!specifier.includes(`:`)?specifier:void 0}function stripClientSuffix(spec){return spec.endsWith(`/client`)?spec.slice(0,-7):spec}function parseBootManifest(wire){if(typeof wire!==`object`||wire===null)throw new Error(`client-modules: window.__DSH_BOOT__ is missing or not an object`);const graph=wire;if(typeof graph.rev!==`string`)throw new Error(`client-modules: boot manifest rev must be a string`);const release=decodeRelease(graph.release);if(release===null)throw new Error(`client-modules: boot manifest release must carry a string version and an optional string commit`);if(!Array.isArray(graph.entries))throw new Error(`client-modules: boot manifest entries must be an array`);if(!Array.isArray(graph.batches))throw new Error(`client-modules: boot manifest batches must be an array`);const moduleFields=[];const plugins=[];const seenEntryIds=new Set;for(const value of graph.entries){if(typeof value!==`object`||value===null)throw new Error(`client-modules: boot manifest entry is not an object`);const row=value;const where=typeof row.id===`string`?`"${row.id}"`:JSON.stringify(row);if(typeof row.id!==`string`||typeof row.url!==`string`||typeof row.rev!==`string`)throw new Error(`client-modules: boot manifest entry ${where} must carry string id/url/rev`);if(seenEntryIds.has(row.id))throw new Error(`client-modules: duplicate graph entry "${row.id}"`);seenEntryIds.add(row.id);const subject=`boot manifest entry ${where}`;const inject=optionalStringArray(subject,`inject`,row.inject);const external=optionalStringArray(subject,`external`,row.external);if(row.immediately!==void 0&&typeof row.immediately!==`boolean`)throw new Error(`client-modules: boot manifest entry ${where} immediately must be a boolean`);moduleFields.push({id:row.id,url:row.url,rev:row.rev,inject:inject===void 0?[]:[...inject],external:external===void 0?[]:[...external]});plugins.push({id:row.id,inject:inject===void 0?[]:[...inject],immediately:row.immediately===true})}const entryIds=new Set(moduleFields.map(row=>row.id));const initialUrls=new Map;const batchUrls=new Set;for(const value of graph.batches){if(typeof value!==`object`||value===null)throw new Error(`client-modules: boot manifest batch is not an object`);const batch=value;const phase=batch.phase;if(phase!==`bootstrap`&&phase!==`application`)throw new Error(`client-modules: boot manifest batch phase must be "bootstrap" or "application", received ${JSON.stringify(phase)}`);if(typeof batch.url!==`string`||typeof batch.rev!==`string`)throw new Error(`client-modules: boot manifest ${phase} batch must carry string url/rev`);if(batchUrls.has(batch.url))throw new Error(`client-modules: boot manifest carries duplicate batch URL ${JSON.stringify(batch.url)}`);batchUrls.add(batch.url);const entries=optionalStringArray(`boot manifest ${phase} batch`,`entries`,batch.entries);if(entries===void 0||entries.length===0)throw new Error(`client-modules: boot manifest ${phase} batch entries must be a non-empty string array`);for(const id of entries){if(!entryIds.has(id))throw new Error(`client-modules: boot manifest ${phase} batch names unknown entry "${id}"`);if(initialUrls.has(id))throw new Error(`client-modules: boot manifest entry "${id}" belongs to more than one batch`);initialUrls.set(id,batch.url)}}const modules=moduleFields.map(row=>{const initialUrl=initialUrls.get(row.id);if(initialUrl===void 0)throw new Error(`client-modules: boot manifest entry "${row.id}" belongs to no initial-load batch`);return{...row,initialUrl}});return{rev:graph.rev,...release===void 0?{}:{release},modules,plugins}}function decodeRelease(value){if(value===void 0)return void 0;const release=typeof value===`object`&&value!==null?value:void 0;const commit=release?.commit;if(release===void 0||typeof release.version!==`string`||commit!==void 0&&typeof commit!==`string`)return null;return{version:release.version,...commit===void 0?{}:{commit}}}function readRelease(wire){if(typeof wire!==`object`||wire===null)return void 0;return decodeRelease(wire.release)??void 0}function notifySubscribers(listeners,label){for(const listener of[...listeners])try{listener()}catch(error){console.error(`client-modules: ${label} subscriber failed`,error)}}function sameRelease(left,right){return left?.version===right?.version&&left?.commit===right?.commit}function describeRelease(release){return release===void 0?`none`:JSON.stringify(release)}var ReleaseChangeGate=class{page;change={getSnapshot:()=>this.snapshot,subscribe:listener=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener)}}};snapshot;listeners=new Set;host;dismissed;constructor(page){this.page=page;this.host=page}get matches(){return sameRelease(this.host,this.page)}observe(release){const previous=this.host;this.host=release;if(this.matches||this.dismissed!==void 0&&sameRelease(release,this.dismissed.release)){if(this.snapshot!==void 0)this.publish(void 0)}else if(this.snapshot===void 0||!sameRelease(this.snapshot.host,release)){console.warn(`client-modules: Host release changed from ${describeRelease(previous)} to ${describeRelease(release)}; plugin updates pause until this page reloads`);this.publish({page:this.page,previous,host:release})}return this.matches}dismiss(){if(this.snapshot===void 0)return;this.dismissed={release:this.host};this.publish(void 0)}publish(snapshot){this.snapshot=snapshot;notifySubscribers(this.listeners,`release change`)}};async function tearDownEntryFiber(entry){const fiber=entry.fiber;if(fiber===void 0)return;const runtime=fiber.runtime;if(runtime!==null)entry.ctx.registry.delete(runtime.callback);while(fiber.inertia!==void 0)await fiber.inertia;delete entry.fiber}function removeOwnedStyles(id){if(typeof document===`undefined`)return;for(const el of document.querySelectorAll(`style[data-plugin]`))if(el.getAttribute(`data-plugin`)===id)el.remove()}const ACTIVE=2;const FAILED=3;function entryTargets(manifest){return JSON.stringify(manifest.modules.map(row=>[row.id,row.rev,row.inject,row.external]))}var ClientEntries=class{modules;index;state={getSnapshot:()=>this.snapshot,subscribe:listener=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener)}}};snapshot={syncing:false,failures:[]};listeners=new Set;release;managed=new Map;revisions=new Map;loader;queue=Promise.resolve();desired;generation=0;stopped=false;constructor(modules,index){this.modules=modules;this.index=index;this.desired=modules.manifest;this.release=new ReleaseChangeGate(modules.manifest.release)}get releaseChange(){return this.release.change}dismissRelease(){this.release.dismiss()}start(loader,manifest){if(this.loader!==void 0)throw new Error(`client-modules: entries already started`);this.loader=loader;this.desired=manifest;loader.ctx.effect(()=>()=>{this.stopped=true;this.generation++;return this.queue},`client-modules: entry reconciliation`);return this.enqueue(async()=>{await Promise.all(this.desired.plugins.map(async({id})=>{await this.create(loader,id)}));await loader.await();const failures=[];const requiredFailures=[];for(const row of this.desired.plugins){const entry=this.managed.get(row.id);if(entry?.fiber?.state===ACTIVE)continue;let error;try{if(entry?.fiber===void 0)throw entry?.failure??new Error(`client-modules: ${row.id} import failed (see console)`);if(entry.fiber.state===FAILED)await entry.fiber.await();throw new Error(`client-modules: ${row.id} is waiting for activation`)}catch(cause){error=cause}if(row.inject.includes(`dsh-desktop-workbenches`))failures.push({id:row.id,message:String(error)});else requiredFailures.push(error)}if(requiredFailures.length===1)throw requiredFailures[0];if(requiredFailures.length>1)throw new AggregateError(requiredFailures,`required client modules failed to activate`);for(const row of this.modules.manifest.modules)this.revisions.set(row.id,row.rev);this.publish({syncing:false,failures})})}sync(graph){if(!this.release.observe(readRelease(graph)))return Promise.resolve();const manifest=parseBootManifest(graph);if(entryTargets(manifest)!==entryTargets(this.desired))this.generation++;this.desired=manifest;const generation=this.generation;return this.enqueue(()=>this.reconcile(generation))}retry(){const generation=++this.generation;return this.enqueue(()=>this.reconcile(generation))}reload(id,rev){if(!this.release.matches)return Promise.resolve();this.desired={...this.desired,modules:this.desired.modules.map(row=>row.id===id?{...row,rev}:row)};return this.enqueue(async()=>{const desired=this.desired.modules.find(row=>row.id===id);if(this.stopped||desired===void 0)return;const entry=this.managed.get(id);if(entry===void 0){this.modules.invalidate(id,desired.rev);removeOwnedStyles(id);await this.reconcile(this.generation);return}if(this.revisions.get(id)===rev)return;this.publish({syncing:true,failures:this.snapshot.failures.filter(failure=>failure.id!==id)});await this.replace(entry,id,rev,this.generation);this.publish({syncing:false,failures:this.snapshot.failures})},id)}publish(snapshot){this.snapshot=snapshot;notifySubscribers(this.listeners,`synchronization`)}enqueue(task,subject=`graph`){const run=this.queue.then(task);this.queue=run.then(()=>void 0,error=>{this.publish({syncing:false,failures:[...this.snapshot.failures.filter(failure=>failure.id!==subject),{id:subject,message:String(error)}]})});return run}current(generation){return!this.stopped&&generation===this.generation}async create(loader,id){const options={name:id};const entryId=loader.ensureId(options);try{await loader.create(options,null,Infinity,true)}finally{this.managed.set(id,loader.resolve(entryId))}}async replace(entry,id,rev,generation){this.index.invalidateForReplacement(id,rev);await this.modules.prefetch(id);if(!this.current(generation))return;await tearDownEntryFiber(entry);removeOwnedStyles(id);if(!this.current(generation))return;await this.modules.import(id,``,{});if(!this.current(generation))return;await entry.refresh();await entry.fiber?.await();if(entry.fiber===void 0)throw new Error(`client-modules: ${id} import failed (see console)`);this.revisions.set(id,rev)}async reconcile(generation){if(!this.current(generation))return;const loader=this.loader;if(loader===void 0)throw new Error(`client-modules: entries have not started`);const manifest=this.desired;this.publish({syncing:true,failures:[]});const failures=[];this.index.update(manifest,this.managed.keys());const wanted=new Set(manifest.plugins.map(row=>row.id));for(const[id,entry]of this.managed){if(wanted.has(id))continue;const fiber=entry.fiber;loader.remove(entry.id);this.managed.delete(id);this.revisions.delete(id);while(fiber?.inertia!==void 0)await fiber.inertia}for(const row of manifest.modules){if(!this.current(generation))break;try{const entry=this.managed.get(row.id);if(entry===void 0){await this.modules.prefetch(row.id);if(!this.current(generation))break;await this.modules.import(row.id,``,{});if(!this.current(generation))break;await this.create(loader,row.id);this.revisions.set(row.id,row.rev)}else if(this.revisions.get(row.id)!==row.rev)await this.replace(entry,row.id,row.rev,generation);else if(entry.fiber===void 0)await this.replace(entry,row.id,row.rev,generation);else if(entry.fiber.state===FAILED)await entry.fiber.update(entry.options.config,true)}catch(error){failures.push({id:row.id,message:String(error)})}}await loader.await();for(const[id,entry]of this.managed){if(failures.some(failure=>failure.id===id))continue;if(entry.fiber?.state===ACTIVE)continue;try{if(entry.fiber===void 0)throw new Error(`client-modules: ${id} import failed (see console)`);await entry.fiber.await();failures.push({id,message:`client-modules: ${id} is waiting for activation`})}catch(error){failures.push({id,message:String(error)})}}this.index.prune([...loader.entries()].map(entry=>entry.options.name));if(this.current(generation))this.publish({syncing:false,failures})}};const defaultLoadBundle=url=>new Promise((resolve,reject)=>{const el=document.createElement(`script`);el.async=true;el.src=url;el.addEventListener(`load`,()=>{el.remove();resolve()},{once:true});el.addEventListener(`error`,()=>{el.remove();reject(new Error(`client-modules: bundle script ${url} failed to load`))},{once:true});document.head.append(el)});function atRevision(url,rev){if(!/[?&]rev=[^&#]*/.test(url))throw new Error(`client-modules: bundle URL ${url} has no revision`);return url.replace(/([?&]rev=)[^&#]*/,`$1${encodeURIComponent(rev)}`)}const CLIENT_CHUNK=/^client\.[A-Za-z0-9][A-Za-z0-9._-]*\.js$/;function describeError(error){return error instanceof Error?error.message:String(error)}function chunkId(ownerId,fileName){return`${ownerId}/${fileName}`}function chunkUrl(row,fileName,rev){const url=atRevision(row.url,rev);const resourceStart=url.indexOf(`/??`);const revisionStart=url.indexOf(`&rev=`,resourceStart+3);if((resourceStart<0||revisionStart<0?void 0:url.slice(resourceStart+3,revisionStart))!==`${row.id}/client.js`)throw new Error(`client-modules: cannot resolve chunk ${JSON.stringify(fileName)} from bundle URL ${url}`);return`${url.slice(0,resourceStart)}/${row.id}/${fileName}?${url.slice(revisionStart+1)}`}const untaggedStyles=()=>typeof document===`undefined`?new Set:new Set(document.querySelectorAll(`style:not([data-plugin])`));const claimStyles=(id,before)=>{if(typeof document===`undefined`)return[];for(const el of untaggedStyles())if(!before.has(el))el.setAttribute(`data-plugin`,id);const owned=[];for(const el of document.querySelectorAll(`style[data-plugin=${JSON.stringify(id)}]`))owned.push(el.getAttribute(`data-plugin-css`)??id);return owned};var ClientModuleSystem=class{version=`client`;manifest;entries;loadCache=new Map;seed;factories=new Map;bootstrapIds=new Set;pendingArrival=new Map;generations=new Map;reloadTargets=new Map;materializing=new Set;graphRows=new Map;loadBundle;resolveAsset;importErrors=new Map;failedBundleUrls=new Set;executedBundleUrls=new Set;constructor(options){this.manifest=options.manifest;this.entries=new ClientEntries(this,{update:(manifest,managed)=>{this.updateManifest(manifest,managed)},invalidateForReplacement:(id,rev)=>{if(this.bootstrapIds.has(id))throw new Error(`client-modules: replacing bootstrap module ${id} requires a page reload`);this.invalidate(id,rev)},prune:roots=>{this.prune(roots)}});this.seed=new Map(Object.entries(options.staticModules));this.loadBundle=options.loadBundle??defaultLoadBundle;this.resolveAsset=options.resolveAsset??(reference=>reference);for(const row of options.manifest.modules)this.graphRows.set(row.id,row);const bootstrapId=stripClientSuffix(options.bootstrapModule.id);this.bootstrapIds.add(bootstrapId);this.loadCache.set(bootstrapId,{id:bootstrapId,exports:options.bootstrapModule.exports,styles:[],edges:new Set});const target=options.registrationTarget;if(target.mode!==`queue`)throw new Error(`client-modules: window.__ModuleLoader__.create called after module-system boot`);const pending=target.pendingQueue.splice(0);target.mode=`live`;target.load=registration=>{this.register(registration)};for(const registration of pending)target.load(registration)}register(registration){const ownerId=stripClientSuffix(registration.id);if(registration.chunk!==void 0&&!CLIENT_CHUNK.test(registration.chunk))throw new Error(`client-modules: invalid package-local chunk ${JSON.stringify(registration.chunk)}`);const id=registration.chunk===void 0?ownerId:chunkId(ownerId,registration.chunk);if(this.bootstrapIds.has(id)||this.factories.has(id)){const registrationName=registration.chunk===void 0?registration.id:id;throw new Error(`client-modules: duplicate factory registration for "${registrationName}" (bundle executed twice without invalidate?)`)}this.factories.set(id,{factory:registration.factory,rev:this.reloadTargets.get(ownerId)?.rev??this.graphRows.get(ownerId)?.rev})}loadShared(url){let transport=this.pendingArrival.get(url);if(transport===void 0){transport=this.loadBundle(url).then(()=>{this.executedBundleUrls.add(url)}).finally(()=>{this.pendingArrival.delete(url)});this.pendingArrival.set(url,transport)}return transport}async arrive(row){const{id}=row;if(this.loadCache.has(id)||this.factories.has(id))return;const reload=this.reloadTargets.get(id);const preferred=reload?.url??row.initialUrl;const fallback=reload===void 0&&row.url!==preferred?row.url:void 0;const failures=[];const attempt=async url=>{try{await this.loadShared(url)}catch(error){failures.push(`${url}: ${describeError(error)}`);return`transport-failed`}if(this.factories.has(id))return`registered`;failures.push(`${url}: loaded without registering "${id}" via __ModuleLoader__.load`);return`not-registered`};let outcome=`transport-failed`;if(this.failedBundleUrls.has(preferred))failures.push(`${preferred}: skipped after an earlier failure of this bundle`);else if(fallback!==void 0&&this.executedBundleUrls.has(preferred)){failures.push(`${preferred}: already executed without registering "${id}"`);outcome=`not-registered`;this.failedBundleUrls.add(preferred)}else{outcome=await attempt(preferred);if(outcome===`transport-failed`)outcome=await attempt(preferred);if(outcome!==`registered`&&fallback!==void 0)this.failedBundleUrls.add(preferred)}if(outcome!==`registered`&&fallback!==void 0)outcome=await attempt(fallback);if(outcome!==`registered`)throw new Error(`client-modules: could not load "${id}": ${failures.join(`; `)}`);if(reload!==void 0&&this.reloadTargets.get(id)===reload)this.reloadTargets.delete(id)}async arriveGraphRow(row,open=[],visited=new Set){const cycleStart=open.indexOf(row.id);if(cycleStart!==-1)throw new Error(`client-modules: module arrival cycle ${[...open.slice(cycleStart),row.id].join(` -> `)} (the host must reject this graph before serving it)`);if(visited.has(row.id))return;visited.add(row.id);const next=[...open,row.id];for(const request of row.external){const id=stripClientSuffix(request);if(this.seed.has(request)||this.loadCache.has(id))continue;const dependency=this.graphRows.get(id);if(dependency!==void 0)await this.arriveDependency(row.id,dependency,next,visited)}for(const packageName of row.inject){const dependency=this.graphRows.get(packageName);if(dependency!==void 0)await this.arriveDependency(row.id,dependency,[],visited)}await this.arrive(row)}async arriveDependency(consumerId,dependency,open,visited){try{await this.arriveGraphRow(dependency,open,visited)}catch(error){throw new Error(`client-modules: "${consumerId}" not loaded because dependency "${dependency.id}" failed: ${describeError(error)}`,{cause:error})}}materialize(id,ownerId=id){const existing=this.loadCache.get(id);if(existing!==void 0)return existing;const registered=this.factories.get(id);if(registered===void 0)throw new Error(`client-modules: no registered factory for "${id}"`);if(this.materializing.has(id))throw new Error(`client-modules: require cycle through "${id}" (factory-form CJS cannot deliver partial exports)`);this.materializing.add(id);const before=untaggedStyles();try{const edges=new Set;const record={id,exports:registered.factory(this.makeRequire(ownerId,edges)),styles:claimStyles(ownerId,before),edges};this.loadCache.set(id,record);return record}catch(error){claimStyles(ownerId,before);removeOwnedStyles(ownerId);throw error}finally{this.materializing.delete(id)}}makeRequire(ownerId,edges){const require=spec=>{edges.add(spec);if(this.seed.has(spec))return this.seed.get(spec);const id=stripClientSuffix(spec);const record=this.loadCache.get(id);if(record!==void 0)return record.exports;if(this.factories.has(id))return this.materialize(id).exports;throw new Error(`client-modules: require("${spec}") missed the module table — not a platform seed word, not a materialized module, and no registered package factory (a build-time externals drift, or a dynamic dependency that did not arrive)`)};require.asset=reference=>this.resolveAsset(reference);require.async=async spec=>{edges.add(spec);if(!spec.startsWith(`./`))return await this.import(spec);const fileName=spec.slice(2);if(!CLIENT_CHUNK.test(fileName))throw new Error(`client-modules: invalid relative chunk request ${JSON.stringify(spec)}`);return await this.importChunk(ownerId,fileName)};return require}async importChunk(ownerId,fileName){const id=chunkId(ownerId,fileName);const existing=this.loadCache.get(id);if(existing!==void 0)return existing.exports;if(!this.factories.has(id)){const generation=this.generations.get(ownerId)??0;const row=this.graphRows.get(ownerId);if(row===void 0)throw new Error(`client-modules: chunk owner "${ownerId}" is not a boot graph entry`);const url=chunkUrl(row,fileName,this.factories.get(ownerId)?.rev??this.reloadTargets.get(ownerId)?.rev??row.rev);let transport=this.pendingArrival.get(url);if(transport===void 0){transport=this.loadBundle(url).finally(()=>{this.pendingArrival.delete(url)});this.pendingArrival.set(url,transport)}await transport;if((this.generations.get(ownerId)??0)!==generation){this.factories.delete(id);this.loadCache.delete(id);return await this.importChunk(ownerId,fileName)}if(!this.factories.has(id))throw new Error(`client-modules: bundle ${url} loaded without registering "${id}" via __ModuleLoader__.load`)}return this.materialize(id,ownerId).exports}async import(specifier){if(this.seed.has(specifier))return this.seed.get(specifier);const id=stripClientSuffix(specifier);const existing=this.loadCache.get(id);if(existing!==void 0)return existing.exports;const row=this.graphRows.get(id);if(row===void 0){if(this.factories.has(id))return this.materialize(id).exports;throw new Error(`client-modules: cannot resolve "${specifier}" — not a seed word, not a materialized module, and not a row in the boot graph (the runtime mirror of the bundle purity gate)`)}return this.recordingImportError(id,async()=>{await this.arriveGraphRow(row);return this.materialize(id).exports})}async prefetch(id){const normalized=stripClientSuffix(id);if(this.loadCache.has(normalized))return;const row=this.graphRows.get(normalized);if(row===void 0)throw new Error(`client-modules: prefetch("${id}") — not a graph entry`);await this.recordingImportError(normalized,()=>this.arriveGraphRow(row))}importError(id){return this.importErrors.get(stripClientSuffix(id))}async recordingImportError(id,operation){try{const result=await operation();this.importErrors.delete(id);return result}catch(error){this.importErrors.set(id,error instanceof Error?error:new Error(describeError(error)));throw error}}updateManifest(manifest,managed){for(const id of this.bootstrapIds)if(this.manifest.modules.some(row=>row.id===id)&&!manifest.modules.some(row=>row.id===id))throw new Error(`client-modules: removing bootstrap module ${id} requires a page reload`);const owned=new Set(managed);for(const row of manifest.modules){this.graphRows.set(row.id,{...row,initialUrl:row.url});const cachedRevision=this.factories.get(row.id)?.rev??this.reloadTargets.get(row.id)?.rev;if(!owned.has(row.id)&&cachedRevision!==void 0&&cachedRevision!==row.rev){this.invalidate(row.id,row.rev);removeOwnedStyles(row.id)}}this.manifest=manifest}prune(roots){const retained=new Set(this.bootstrapIds);const visit=specifier=>{const id=stripClientSuffix(specifier);if(retained.has(id))return;retained.add(id);const row=this.graphRows.get(id);for(const request of[...row?.external??[],...row?.inject??[],...this.loadCache.get(id)?.edges??[]])visit(request)};for(const row of this.manifest.modules)visit(row.id);for(const id of roots)visit(id);for(const id of this.graphRows.keys()){if(retained.has(id))continue;this.graphRows.delete(id);this.invalidate(id);removeOwnedStyles(id)}}invalidate(id,rev){const normalized=stripClientSuffix(id);if(this.bootstrapIds.has(normalized))return;this.importErrors.delete(normalized);this.generations.set(normalized,(this.generations.get(normalized)??0)+1);const row=this.graphRows.get(normalized);if(row!==void 0){const revision=rev??row.rev;this.reloadTargets.set(normalized,{url:atRevision(row.url,revision),rev:revision})}else this.reloadTargets.delete(normalized);for(const key of this.factories.keys())if(key===normalized||key.startsWith(`${normalized}/client.`))this.factories.delete(key);for(const key of this.loadCache.keys())if(key===normalized||key.startsWith(`${normalized}/client.`))this.loadCache.delete(key)}};function createClientModuleSystem(target,bootstrapModule,options){return new ClientModuleSystem({manifest:parseBootManifest(options.boot),staticModules:options.staticModules,registrationTarget:target,bootstrapModule,...options.loadBundle===void 0?{}:{loadBundle:options.loadBundle},...options.resolveAsset===void 0?{}:{resolveAsset:options.resolveAsset}})}const inject=[`loader`];function apply(ctx){const modules=ctx.loader.internal;if(modules?.version!==`client`)throw new Error(`client-modules: the Loader has no client module system`);ctx.reflect.provide(`modules`,modules)}exports.ClientModuleSystem=ClientModuleSystem;exports.apply=apply;exports.createClientModuleSystem=createClientModuleSystem;exports.exactPackageSpecifier=exactPackageSpecifier;exports.inject=inject;exports.parseBootManifest=parseBootManifest;exports.parseDshClient=parseDshClient;exports.stripClientSuffix=stripClientSuffix;exports.tearDownEntryFiber=tearDownEntryFiber;return module.exports}});
+ //# sourceMappingURL=client.js.map
+\ No newline at end of file
+diff --git a/node_modules/@deepseek-ai/dsh-client-modules/lib/index.js b/node_modules/@deepseek-ai/dsh-client-modules/lib/index.js
+index 18a40b4f..0720bb33 100644
+--- a/node_modules/@deepseek-ai/dsh-client-modules/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-client-modules/lib/index.js
+@@ -1,1117 +1,1139 @@
+-import { createRequire } from "node:module";
+-import { createHash } from "node:crypto";
+-import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+-import { readFile } from "node:fs/promises";
+-import { dirname, isAbsolute, join } from "node:path";
+-import { Readable } from "node:stream";
+-import { fileURLToPath, pathToFileURL } from "node:url";
+-import { isDeepStrictEqual } from "node:util";
+-import { Service } from "@deepseek-ai/cordis";
+-//#region lib/types/assets.js
+-/** Route segment between a package name and its asset path. */
+-const PACKAGE_ASSET_SEGMENT = "assets";
+-/** Media type served for each supported asset extension, keyed by the lowercase extension with its dot. */
+-const PACKAGE_ASSET_MEDIA_TYPES = new Map([
+-	[".svg", "image/svg+xml"],
+-	[".png", "image/png"],
+-	[".webp", "image/webp"],
+-	[".jpg", "image/jpeg"],
+-	[".jpeg", "image/jpeg"]
+-]);
+-/**
+-* Look up the media type of an asset path.
+-* @param assetPath - file path or URL path; only its final extension is read, case-insensitively.
+-* @returns the served media type, or undefined when the extension is unsupported.
+-*/
+-function packageAssetMediaType(assetPath) {
+-	const name = assetPath.slice(Math.max(assetPath.lastIndexOf("/"), assetPath.lastIndexOf("\\")) + 1);
+-	const dot = name.lastIndexOf(".");
+-	return dot <= 0 ? void 0 : PACKAGE_ASSET_MEDIA_TYPES.get(name.slice(dot).toLowerCase());
+-}
+-//#endregion
+-//#region lib/types/client/manifest.js
+-/**
+-* Client module system: the browser peer of Node's internal ESM loader, built
+-* as a lazy CJS table. The vendored cordis Loader consumes this object
+-* through its `internal` contract (the only call site is `EntryTree.import` →
+-* `internal.import`), which keeps entry governance (fiber lifecycle, inject
+-* waiting, update/refresh) entirely on the vendored side while this package
+-* owns code arrival.
+-*
+-* Lazy CJS model: executing a plugin bundle only REGISTERS its
+-* factory (`window.__ModuleLoader__.load({id, factory})`); every module body
+-* side effect — including CSS injection — lives inside the factory closure
+-* and runs at materialization, not at script execution. Materialization
+-* (factory(require) → exports) happens on first import/require and is
+-* memoized in {@link ClientModuleLoader.loadCache}; a factory that requires
+-* another registered-but-unmaterialized module materializes it recursively,
+-* so load order needs no external sequencing.
+-*
+-* Resolution branch order (import): seed word → shell instance; memoized
+-* record → exports; graph row → register its dependency factories and own
+-* factory; registered factory → materialize; anything else → throw (loud —
+-* the runtime mirror of the build-time bundle purity gate).
+-* The synchronous `require` handed to factories walks the same order minus
+-* the load branch. Loading is async, so a requested dynamic package must have
+-* registered its factory before a consumer materializes.
+-*
+-* This file is the browser-safe contract face (zero node imports): the
+-* `__DSH_BOOT__` wire types, the boot-manifest parser, and the boundaries around
+-* {@link ClientModuleSystem}. The package root is the host-side service that
+-* composes the wire.
+-*/
+-/**
+-* Validate an optional string-array field read from a `dsh.client` declaration
+-* or from the boot wire.
+-* @param subject - diagnostic prefix naming the package or the wire row.
+-* @param field - field name as it appears in the diagnostic.
+-* @param value - the raw field value.
+-* @returns the validated array, or undefined when the field is absent.
+-* @throws {Error} when the value is present but is not an array of strings.
+-*/
+-function optionalStringArray(subject, field, value) {
+-	if (value === void 0) return void 0;
+-	if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) throw new Error(`client-modules: ${subject} ${field} must be a string array`);
+-	return value;
+-}
+-/**
+-* Narrow an unknown parsed JSON value to the `dsh.client` declaration. Shared
+-* by the node half's Loader scan and the roster generator, so both read a
+-* package's browser declaration through one validator.
+-* @param pkgName - package name used as the diagnostic prefix.
+-* @param value - the raw `dsh.client` field of the package manifest.
+-* @returns the validated declaration, or undefined when the field is absent.
+-* @throws {Error} when the field is present but any member is malformed.
+-*/
+-function parseDshClient(pkgName, value) {
+-	if (value === void 0) return void 0;
+-	if (typeof value !== "object" || value === null) throw new Error(`client-modules: ${pkgName} has a non-object dsh.client declaration`);
+-	const decl = value;
+-	if (typeof decl.platform !== "string") throw new Error(`client-modules: ${pkgName} dsh.client.platform must be a string`);
+-	const inject = optionalStringArray(pkgName, "dsh.client.inject", decl.inject);
+-	const external = optionalStringArray(pkgName, "dsh.client.external", decl.external);
+-	if (decl.immediately !== void 0 && typeof decl.immediately !== "boolean") throw new Error(`client-modules: ${pkgName} dsh.client.immediately must be a boolean`);
+-	return {
+-		platform: decl.platform,
+-		...inject !== void 0 ? { inject } : {},
+-		...external !== void 0 ? { external } : {},
+-		...decl.immediately !== void 0 ? { immediately: decl.immediately } : {}
+-	};
+-}
+-/**
+-* The bare package-root specifier `specifier` names, or undefined for a subpath, a path, or any scheme-qualified
+-* specifier (`cordis:` builtins, `node:` modules, URLs).
+-* @param specifier - Loader row name.
+-* @returns the package name, or undefined.
+-*/
+-function exactPackageSpecifier(specifier) {
+-	if (specifier.startsWith("@")) {
+-		const parts = specifier.split("/");
+-		return parts.length === 2 && parts.every(Boolean) ? specifier : void 0;
+-	}
+-	return specifier.length > 0 && !specifier.includes("/") && !specifier.includes(":") ? specifier : void 0;
+-}
+-/**
+-* Normalize a module specifier onto the graph row that owns it: a plugin bundle
+-* IS its package's client half, so `<id>/client` (the exports subpath external
+-* bundles emit) and the bare package name resolve to the same exports. Both the
+-* require path and graph composition normalize here, which is what lets each
+-* importing package request the subpath its own code imports.
+-* @param spec - module specifier as a bundle requires it or a declaration spells it.
+-* @returns the specifier with a trailing `/client` removed.
+-*/
+-function stripClientSuffix(spec) {
+-	return spec.endsWith("/client") ? spec.slice(0, -7) : spec;
+-}
+-//#endregion
+-//#region lib/types/index.js
+-/**
+-* Node half of the client module system (`dsh.client` dual-face package): scans
+-* the host Loader's entries for packages declaring `dsh.client`, composes the
+-* `window.__DSH_BOOT__` entry graph (wire single source: {@link WebBootEntry}
+-* in `./client/manifest.ts`) in module-graph order, serves one-or-more-plugin
+-* combo scripts plus their source maps, package-local chunks, and the
+-* content-revisioned `./assets/*` exports of active client packages,
+-* contributes the registration facade, application preloads, bootstrap scripts,
+-* and graph to the webserver's index injection table, and provides the
+-* `clientModules` service (the HMR node half's registration/notification
+-* face).
+-*
+-* Package reconciliation is incremental by Loader entry name.
+-* Every cordis `internal/plugin` emission (fiber construction/disposal) marks
+-* the fiber's entry name dirty; a microtask flush reconciles each dirty name
+-* against the Loader entries indexed at the start of that flush. Synchronous
+-* package resolution must not add or remove Loader entries during reconciliation.
+-* The activation pass seeds the same pending names and flushes synchronously,
+-* so initial activation and steady state share one implementation. Each
+-* reconciliation reads the package manifest and the bundle metadata again,
+-* so an entry that restarts after its package was reinstalled or moved
+-* publishes them as they are now; an unchanged result publishes nothing and
+-* does not read the bundle. The manifest package name identifies the browser
+-* module; distinct active Loader sources for that package are a composition
+-* error. Bundle rebuilds outside
+-* an entry restart reach the graph through {@link ClientModuleRegistry.rebuilt}.
+-* @module @deepseek-ai/dsh-client-modules
+-*/
+-/** Recovery instruction shared by grouped startup and steady-state bundle diagnostics. */
+-const CLIENT_BUNDLE_BUILD_INSTRUCTION = "run `pnpm run build` before launch";
+-/** Missing built client export, retained as structured data for activation-error grouping. */
+-var MissingClientBundleError = class extends Error {
+-	packageName;
+-	clientPath;
+-	constructor(packageName, clientPath, cause) {
+-		super([
+-			`client-modules: client bundle not found; ${CLIENT_BUNDLE_BUILD_INSTRUCTION}:`,
+-			`  package: ${packageName}`,
+-			`  path: ${clientPath}`
+-		].join("\n"), { cause });
+-		this.packageName = packageName;
+-		this.clientPath = clientPath;
+-	}
+-};
+-/** Activation failures grouped by actionable package-build errors and unrelated failures. */
+-var ClientPackageCompositionError = class extends AggregateError {
+-	constructor(failures) {
+-		const missingBundles = failures.filter((error) => error instanceof MissingClientBundleError);
+-		const otherFailures = failures.filter((error) => !(error instanceof MissingClientBundleError));
+-		const packageNoun = failures.length === 1 ? "package" : "packages";
+-		const lines = [`client-modules: ${String(failures.length)} client ${packageNoun} failed to compose:`];
+-		if (missingBundles.length > 0) {
+-			lines.push(`  client bundles not found; ${CLIENT_BUNDLE_BUILD_INSTRUCTION}:`);
+-			for (const error of missingBundles) lines.push(`    - package: ${error.packageName}`, `      path: ${error.clientPath}`);
+-		}
+-		if (otherFailures.length > 0) lines.push("  other failures:", ...otherFailures.map((error) => `    - ${error.message}`));
+-		super(failures, lines.join("\n"));
+-	}
+-};
+-/** Versioned code is immutable; mismatched revisions are rejected instead of serving newer bytes. */
+-const IMMUTABLE_CACHE = "public, max-age=31536000, immutable";
+-/** Generated request URLs stay below conservative browser and intermediary request-target limits. */
+-const MAX_COMBO_URL_BYTES = 3 * 1024;
+-const HASH_REVISION_LENGTH = 12;
+-const COMBO_REVISION_PLACEHOLDER = "0".repeat(HASH_REVISION_LENGTH);
+-/** Source-map trailer emitted by tsdown at the end of every client bundle. */
+-const SOURCE_MAP_TRAILER = /(?:\r?\n)?\/\/# sourceMappingURL=[^\r\n]*(?:\r?\n)?$/;
+-/** Debugger source name appended to page bundles in the WebWorker image. */
+-const SOURCE_URL_TRAILER = /(?:\r?\n)?\/\/# sourceURL=([^\r\n]+)(?:\r?\n)?$/;
+-/** Published package-local client chunk names accepted by the on-demand route. */
+-const CLIENT_CHUNK = /^client\.[A-Za-z0-9][A-Za-z0-9._-]*\.js$/;
+-/** Resolve `exports["./client"]` to a relative path, accepting the string and one-level conditional forms. */
+-function clientExportOf(pkgName, exportsField) {
+-	if (typeof exportsField !== "object" || exportsField === null) return void 0;
+-	const client = exportsField["./client"];
+-	if (client === void 0) return void 0;
+-	if (typeof client === "string") return client;
+-	if (typeof client === "object" && client !== null) {
+-		const fallback = client.default;
+-		if (typeof fallback === "string") return fallback;
+-	}
+-	throw new Error(`client-modules: ${pkgName} exports["./client"] must be a string or an object with a string default`);
+-}
+-/** sha1 metadata hash shortened to 12 hex chars. */
+-function shortHash(input) {
+-	return createHash("sha1").update(input).digest("hex").slice(0, HASH_REVISION_LENGTH);
+-}
+-/** Hash several response fields without allowing bytes to move across field boundaries. */
+-function framedHash(domain, parts) {
+-	const hash = createHash("sha1").update(domain).update("\0");
+-	for (const part of parts) hash.update(`${String(Buffer.byteLength(part))}:`).update(part);
+-	return hash.digest("hex").slice(0, HASH_REVISION_LENGTH);
+-}
+-/** Identify an entry's build from filesystem metadata without hashing its contents. */
+-function artifactRevision(baseline) {
+-	return framedHash("plugin-artifact", [
+-		String(baseline.mtimeMs),
+-		String(baseline.ctimeMs),
+-		String(baseline.size)
+-	]);
+-}
+-/** Absolute route prefix serving every plugin resource. */
+-const PLUGIN_ROUTE = "/plugins";
+-/**
+-* `/plugins/<package>/assets/<path>`. A scoped package name spans two segments
+-* (`@scope/name`); an unscoped name never starts with `@`, so `@scope/assets/…`
+-* stays a chunk request of the package `@scope/assets`.
+-*/
+-const PACKAGE_ASSET_PATH = /^\/plugins\/(@[^/]+\/[^/]+|[^@/][^/]*)\/assets\/(.*)$/;
+-/** Expose a Node read stream as a shell-carrier Response body; cancelling the body closes the stream. */
+-function transforStreamBody(stream) {
+-	const chunks = stream[Symbol.asyncIterator]();
+-	return new ReadableStream({
+-		async pull(controller) {
+-			const next = await chunks.next();
+-			if (next.done === true) controller.close();
+-			else controller.enqueue(next.value);
+-		},
+-		async cancel() {
+-			await chunks.return?.();
+-		}
+-	});
+-}
+-/**
+-* Expose a held bundle buffer as a Response body without copying it: the
+-* single chunk is the buffer itself, which readers must not modify.
+-*/
+-function heldBody(buffer) {
+-	return new ReadableStream({ start(controller) {
+-		controller.enqueue(buffer);
+-		controller.close();
+-	} });
+-}
+-/** Combo query addressing one ordered plugin-file list. */
+-function comboSearch(ids, rev, sourceMap = false) {
+-	return `??${ids.map((id) => `${id}/client.js${sourceMap ? ".map" : ""}`).join(",")}&rev=${rev}`;
+-}
+-/** Absolute route URL for one combo resource. */
+-function comboUrl(ids, rev, sourceMap = false) {
+-	return `${PLUGIN_ROUTE}/${comboSearch(ids, rev, sourceMap)}`;
+-}
+-/**
+-* Browser reference to one combo resource: app-owned browser routes are
+-* document-relative, so the route key's leading slash is stripped here, at the
+-* boundary between the two halves. The rule and its reasons are owned by
+-* .agents/notes/implemented/architecture/2026-09-14-web-document-relative-app-routes.md.
+-*/
+-function comboReference(ids, rev, sourceMap = false) {
+-	return comboUrl(ids, rev, sourceMap).slice(1);
+-}
+-/** Absolute route URL for one package-local chunk. */
+-function chunkUrl(id, fileName, rev, sourceMap = false) {
+-	return `${PLUGIN_ROUTE}/${id}/${fileName}${sourceMap ? ".map" : ""}?rev=${rev}`;
+-}
+-/**
+-* Source-map reference stamped into one chunk script. A script's map reference
+-* resolves against that script's own directory rather than the document, so
+-* this is the bare map file name, not the document-relative route.
+-*/
+-function chunkMapReference(fileName, rev) {
+-	return `${fileName}.map?rev=${rev}`;
+-}
+-/** Measure the longest browser-facing combo URL used to partition a startup resource list. */
+-function projectedComboUrlBytes(records) {
+-	return Buffer.byteLength(comboReference(records.map((record) => record.entry.id), COMBO_REVISION_PLACEHOLDER, true));
+-}
+-/** Partition one phase in graph order without allowing a generated URL above the protocol limit. */
+-function partitionComboRecords(records) {
+-	const chunks = [];
+-	let current = [];
+-	for (const record of records) {
+-		const candidate = [...current, record];
+-		if (projectedComboUrlBytes(candidate) <= MAX_COMBO_URL_BYTES) {
+-			current = candidate;
+-			continue;
+-		}
+-		if (current.length === 0) throw new Error(`client-modules: ${record.entry.id} exceeds the ${String(MAX_COMBO_URL_BYTES)}-byte combo URL limit`);
+-		chunks.push(current);
+-		current = [record];
+-		if (projectedComboUrlBytes(current) > MAX_COMBO_URL_BYTES) throw new Error(`client-modules: ${record.entry.id} exceeds the ${String(MAX_COMBO_URL_BYTES)}-byte combo URL limit`);
+-	}
+-	if (current.length > 0) chunks.push(current);
+-	return chunks;
+-}
+-/** Remove bundle-local debug directives and retain their stable generated-file name. */
+-function prepareSource(resource) {
+-	let source = resource.bundle.toString("utf8");
+-	const sourceUrl = SOURCE_URL_TRAILER.exec(source)?.[1];
+-	source = source.replace(SOURCE_URL_TRAILER, "").replace(SOURCE_MAP_TRAILER, "");
+-	if (!source.endsWith("\n")) source += "\n";
+-	const fallbackSource = sourceUrl === void 0 ? `/plugins/${resource.id}/${resource.fileName}` : /^(?:[A-Za-z][A-Za-z\d+.-]*:|\/)/.test(sourceUrl) ? sourceUrl : `/${sourceUrl}`;
+-	return {
+-		source,
+-		fallbackSource
+-	};
+-}
+-/** Stamp a combo script's source-map reference onto its executable bytes. */
+-function comboScript(input, sourceMapUrl) {
+-	return Buffer.from(sourceMapUrl === void 0 ? input : `${input}//# sourceMappingURL=${sourceMapUrl}\n`);
+-}
+-/** Read and parse an optional source map when its combo-map endpoint is requested. */
+-function readSourceMap(clientPath) {
+-	let body;
+-	try {
+-		body = readFileSync(`${clientPath}.map`);
+-	} catch (error) {
+-		if (error.code === "ENOENT") return void 0;
+-		throw error;
+-	}
+-	const value = JSON.parse(body.toString("utf8"));
+-	const parsed = typeof value === "object" && value !== null ? value : void 0;
+-	if (parsed === void 0 || parsed.version !== 3 || !Array.isArray(parsed.sources) || parsed.sources.some((source) => typeof source !== "string") || !Array.isArray(parsed.names) || parsed.names.some((name) => typeof name !== "string") || typeof parsed.mappings !== "string") throw new Error(`client-modules: ${clientPath}.map is not a regular Source Map v3 object`);
+-	return parsed;
+-}
+-/** Count generated lines while assembling indexed-map section offsets. */
+-function newlineCount(value) {
+-	let count = 0;
+-	for (const char of value) if (char === "\n") count += 1;
+-	return count;
+-}
+-/** Resolve section sources against their original per-plugin map URL before combo relocation. */
+-function comboSectionMap(resource, original) {
+-	const sourcePaths = original.sources;
+-	const sourceRoot = typeof original.sourceRoot === "string" ? original.sourceRoot : "";
+-	const base = new URL(`/plugins/${resource.id}/client.js.map`, "http://dsh.invalid");
+-	const relocated = sourcePaths.map((source) => {
+-		const separator = sourceRoot !== "" && !sourceRoot.endsWith("/") && !source.startsWith("/") ? "/" : "";
+-		const resolved = new URL(`${sourceRoot}${separator}${source}`, base);
+-		return resolved.origin === base.origin ? `${resolved.pathname}${resolved.search}${resolved.hash}` : resolved.href;
+-	});
+-	const section = {
+-		...original,
+-		sources: relocated
+-	};
+-	delete section.sourceRoot;
+-	return section;
+-}
+-/** Map each generated line to the same line in a bundled JavaScript source. */
+-function identitySectionMap(source, sourceUrl) {
+-	const mappings = Array.from({ length: newlineCount(source) }, (_, index) => index === 0 ? "AAAA" : "AACA").join(";");
+-	return {
+-		version: 3,
+-		names: [],
+-		sources: [sourceUrl],
+-		sourcesContent: [source],
+-		mappings
+-	};
+-}
+-/**
+-* Run one producer in the first requester's microtask, not off-thread, and share its settlement. A rejected run is
+-* dropped once it settles, so the next request produces again.
+-*/
+-function lazyBody(produce) {
+-	let result;
+-	return () => {
+-		result ??= Promise.resolve().then(produce).catch((error) => {
+-			result = void 0;
+-			throw error;
+-		});
+-		return result;
+-	};
+-}
+-/** Derive one combo revision from the ordered immutable row revisions. */
+-function comboRevision(resources) {
+-	return framedHash("combo", resources.flatMap((resource) => [resource.id, resource.rev]));
+-}
+-/** Concatenate one or more factory registrations without reading or composing source maps. */
+-function buildComboScript(resources, sourceMapUrl) {
+-	let source = "";
+-	for (const resource of resources) source += `${prepareSource(resource).source};\n`;
+-	return comboScript(source, sourceMapUrl);
+-}
+-/** Compose one indexed map from source-map files read only for this request. */
+-function buildComboSourceMap(resources, sourceMapOf, fileName = "client.js") {
+-	const sections = [];
+-	let line = 0;
+-	for (const resource of resources) {
+-		const prepared = prepareSource(resource);
+-		const sourceMap = sourceMapOf(resource.clientPath);
+-		let section = identitySectionMap(prepared.source, prepared.fallbackSource);
+-		if (sourceMap !== void 0) try {
+-			section = comboSectionMap(resource, sourceMap);
+-		} catch {}
+-		sections.push({
+-			offset: {
+-				line,
+-				column: 0
+-			},
+-			map: section
+-		});
+-		line += newlineCount(`${prepared.source};\n`);
+-	}
+-	return Buffer.from(`${JSON.stringify({
+-		version: 3,
+-		file: fileName,
+-		sections
+-	})}\n`);
+-}
+-/** Describe one combo and defer its executable and debug payloads independently. */
+-function buildCombo(records, sourceMapOf, revision) {
+-	const resources = records.map((record) => ({
+-		id: record.entry.id,
+-		rev: record.entry.rev,
+-		clientPath: record.meta.clientPath,
+-		fileName: "client.js",
+-		bundle: record.bundle
+-	}));
+-	const rev = revision ?? comboRevision(resources);
+-	const entries = resources.map((resource) => resource.id);
+-	return {
+-		url: comboUrl(entries, rev),
+-		rev,
+-		entries,
+-		sourceMapUrl: comboUrl(entries, rev, true),
+-		scriptBody: lazyBody(() => buildComboScript(resources, comboSearch(entries, rev, true))),
+-		sourceMapBody: lazyBody(() => buildComboSourceMap(resources, sourceMapOf))
+-	};
+-}
+-/** Add initial-load scheduling metadata to a combo artifact. */
+-function buildBatch(phase, records, sourceMapOf) {
+-	const artifact = buildCombo(records, sourceMapOf);
+-	return {
+-		...artifact,
+-		descriptor: {
+-			phase,
+-			url: artifact.url.slice(1),
+-			rev: artifact.rev,
+-			entries: artifact.entries
+-		}
+-	};
+-}
+-/** Graph row for one bundle rev (the reference carries the rev as its cache-busting query). */
+-function graphRow(id, rev, fields) {
+-	return {
+-		id,
+-		url: comboReference([id], rev),
+-		rev,
+-		...fields.inject !== void 0 ? { inject: fields.inject } : {},
+-		...fields.immediately ? { immediately: true } : {},
+-		...fields.external.length > 0 ? { external: fields.external } : {}
+-	};
+-}
+-/**
+-* Order composed rows so every requested dynamic package precedes its
+-* consumers. An `external` specifier is either the package row it names
+-* (`<pkg>/client` aliases the bare package) or a static-table name that adds no
+-* graph edge.
+-* @param entries - composed rows in scan order.
+-* @returns the same rows reordered; scan order breaks every tie.
+-* @throws {Error} when a row requests itself or when the module graph has a
+-* cycle; the message lists the packages on it.
+-*/
+-function orderByModuleGraph(entries) {
+-	const rowsById = /* @__PURE__ */ new Map();
+-	for (const entry of entries) rowsById.set(entry.id, entry);
+-	const ordered = [];
+-	const placed = /* @__PURE__ */ new Set();
+-	const open = [];
+-	const visit = (entry) => {
+-		if (placed.has(entry.id)) return;
+-		const cycleStart = open.indexOf(entry.id);
+-		if (cycleStart !== -1) throw new Error(`client-modules: module graph cycle ${[...open.slice(cycleStart), entry.id].join(" -> ")} — a requested package row must precede its consumers, and factory-form CJS cannot deliver partial exports`);
+-		open.push(entry.id);
+-		for (const name of entry.external ?? []) {
+-			const dependency = rowsById.get(name) ?? rowsById.get(stripClientSuffix(name));
+-			if (dependency === entry) throw new Error(`client-modules: "${entry.id}" requests module "${name}" that it answers itself — a row must not declare its own package in dsh.client.external`);
+-			if (dependency !== void 0) visit(dependency);
+-		}
+-		open.pop();
+-		placed.add(entry.id);
+-		ordered.push(entry);
+-	};
+-	for (const entry of entries) visit(entry);
+-	return ordered;
+-}
+-/** Bootstrap package whose ordinary client bundle supplies the module-system implementation. */
+-const CLIENT_MODULES_ID = "@deepseek-ai/dsh-client-modules";
+-/** Dynamic bundles grouped into the parser bootstrap batch before the Vite shell. */
+-const PARSER_PRELOAD_IDS = [CLIENT_MODULES_ID];
+-/**
+-* The boot protocol as index injection rows. The inline registration queue
+-* precedes the application-batch preload and the blocking bootstrap batch. Its
+-* `create()` method materializes the modules
+-* bundle, delegates construction to that bundle, and leaves the same facade
+-* in live-registration mode. The graph global follows before the shell reads
+-* it.
+-* @param graph - the composed entry graph.
+-* @returns head rows in execution order: queue script, application preloads,
+-* blocking bootstrap scripts, graph global.
+-*/
+-function bootInjections(graph) {
+-	const queue = `(()=>{
+-const pendingQueue=[]
+-window.__ModuleLoader__={
+-  mode:"queue",
+-  pendingQueue,
+-  load(registration){pendingQueue.push(registration)},
+-  create(options){
+-    if(this.mode!=="queue")throw new Error("client-modules: window.__ModuleLoader__.create called after module-system boot")
+-    const index=pendingQueue.findIndex(registration=>registration.id===${JSON.stringify(CLIENT_MODULES_ID)})
+-    const registration=pendingQueue[index]
+-    if(registration===undefined)throw new Error("client-modules: HTML did not preload ${CLIENT_MODULES_ID}/client.js")
+-    pendingQueue.splice(index,1)
+-    const exports=registration.factory(specifier=>{
+-      throw new Error('client-modules: ${CLIENT_MODULES_ID}/client.js requested external "'+specifier+'" before the module system existed')
+-    })
+-    if(typeof exports!=="object"||exports===null||typeof exports.createClientModuleSystem!=="function"||typeof exports.apply!=="function"){
+-      throw new Error("client-modules: ${CLIENT_MODULES_ID}/client.js did not export the bootstrap module face")
+-    }
+-    return exports.createClientModuleSystem(this,{id:registration.id,exports},options)
+-  }
+-}
+-})()`;
+-	const bootstrap = graph.batches.filter((batch) => batch.phase === "bootstrap");
+-	const application = graph.batches.filter((batch) => batch.phase === "application");
+-	const rows = [{
+-		kind: "script",
+-		placement: "head",
+-		text: queue
+-	}];
+-	for (const batch of application) rows.push({
+-		kind: "script-preload",
+-		src: batch.url
+-	});
+-	for (const batch of bootstrap) rows.push({
+-		kind: "script-src",
+-		placement: "head",
+-		src: batch.url
+-	});
+-	rows.push({
+-		kind: "global",
+-		name: "__DSH_BOOT__",
+-		value: graph
+-	});
+-	return rows;
+-}
+-/**
+-* The web plugin table service: incremental `dsh.client` scan + wire composition
+-* + bundle and package-asset route + index injection rows. Construction runs
+-* the activation scan synchronously — a malformed declaration or missing bundle among the
+-* already-loaded entries aggregates into one loud throw (FAILED fiber; the
+-* boot activation audit reports it).
+-*/
+-var ClientModuleRegistry = class extends Service {
+-	static inject = ["loader"];
+-	/**
+-	* Host release identity published in every graph: this package's version, which releases share
+-	* with the CLI, and the source commit the client build fixes into the built Host artifact.
+-	*/
+-	release;
+-	table = /* @__PURE__ */ new Map();
+-	sources = /* @__PURE__ */ new Map();
+-	rebuildListeners = /* @__PURE__ */ new Set();
+-	graphListeners = /* @__PURE__ */ new Set();
+-	dirty = /* @__PURE__ */ new Set();
+-	responses = /* @__PURE__ */ new Map();
+-	batchResponses = /* @__PURE__ */ new Map();
+-	/** One prior graph generation covers a request racing the HMR recomposition that replaced its URL. */
+-	previousBatchResponses = /* @__PURE__ */ new Map();
+-	flushQueued = false;
+-	composed;
+-	/**
+-	* Build the service: subscribe, seed, and run the activation flush.
+-	* Bundle routes follow the optional Web carrier's injected lifecycle.
+-	* @param ctx - plugin context carrying Loader and an optional Web carrier.
+-	*/
+-	constructor(ctx) {
+-		super(ctx, "clientModules");
+-		const { version } = createRequire(import.meta.url)("../package.json");
+-		const commit = "3f85d88";
+-		this.release = {
+-			version,
+-			commit
+-		};
+-		ctx.on("internal/plugin", (fiber) => {
+-			const entryName = fiber.entry?.options.name;
+-			if (entryName === void 0) return;
+-			this.dirty.add(entryName);
+-			if (this.flushQueued) return;
+-			this.flushQueued = true;
+-			queueMicrotask(() => {
+-				this.flushQueued = false;
+-				this.flush((err) => {
+-					ctx.logger.warn(err);
+-				});
+-			});
+-		});
+-		for (const entry of ctx.loader.entries()) this.dirty.add(entry.options.name);
+-		this.composed = this.compose();
+-		const failures = [];
+-		this.flush((err) => failures.push(err));
+-		if (failures.length > 0) throw new ClientPackageCompositionError(failures);
+-		const registerWebCarrier = (webCtx) => {
+-			webCtx.effect(() => webCtx.webServer.register({
+-				kind: "prefix",
+-				path: PLUGIN_ROUTE,
+-				resource: (request) => this.fetchBundle(request)
+-			}), "client-modules: bundle route");
+-		};
+-		ctx.inject(["webServer"], registerWebCarrier);
+-		ctx.on("webserver/index-inject", (table) => {
+-			table.push(...bootInjections(this.composed));
+-		});
+-	}
+-	/**
+-	* Current composed entry graph (stable object between changes).
+-	* @returns the graph served as `window.__DSH_BOOT__`.
+-	*/
+-	graph() {
+-		return this.composed;
+-	}
+-	/**
+-	* Absolute path of an entry's client bundle.
+-	* @param id - entry id (package name).
+-	* @returns the path, or undefined for an unknown id.
+-	*/
+-	clientPath(id) {
+-		return this.table.get(id)?.meta.clientPath;
+-	}
+-	/**
+-	* Serve an advertised revisioned bundle, source map, chunk, or package asset
+-	* without a Web server. Unknown URLs return 404, unsupported methods return
+-	* 405, and `HEAD` returns the same immutable headers without materializing a
+-	* body. Each bundle body is built once on its first `GET`; script
+-	* construction never reads maps. A package asset is read on every request
+-	* and answers 304 without a body when `If-None-Match` equals its entity tag;
+-	* its body holds the file open until the caller consumes or cancels it. A
+-	* bundle, map, or chunk body is the held buffer itself, not a copy, so a
+-	* caller must not modify its bytes.
+-	* @param request - shell-carrier request for a `/plugins` resource.
+-	* @returns the exact response also exposed by the optional Web route.
+-	*/
+-	async fetchBundle(request) {
+-		const resource = await this.bundleResource(request.method, request.url, request.headers.get("if-none-match") ?? void 0);
+-		const body = resource.body === void 0 ? null : resource.body instanceof Readable ? transforStreamBody(resource.body) : heldBody(resource.body);
+-		return new Response(body, {
+-			status: resource.status,
+-			...resource.headers === void 0 ? {} : { headers: resource.headers }
+-		});
+-	}
+-	/**
+-	* Filesystem baseline captured before an entry's current bytes were read.
+-	* HMR compares it with the live files when installing a watch, so a write
+-	* between startup composition and watch installation cannot disappear into
+-	* the watcher's initial state.
+-	* @param id - entry id (package name).
+-	* @returns the path and baseline, or undefined for an unknown id.
+-	*/
+-	artifactBaseline(id) {
+-		const baseline = this.table.get(id)?.baseline;
+-		return baseline === void 0 ? void 0 : { ...baseline };
+-	}
+-	/**
+-	* Publish one completed bundle generation (the HMR watch's registration
+-	* hook; an entry restart publishes through reconciliation instead).
+-	* Unchanged mtime, ctime and size preserve the graph without reading the bundle.
+-	* @param id - entry id (package name).
+-	* @returns the current artifact rev, or undefined for an unknown id.
+-	*/
+-	rebuilt(id) {
+-		const record = this.table.get(id);
+-		if (record === void 0) return void 0;
+-		const baseline = this.captureArtifactBaseline(record.meta.clientPath);
+-		const rev = artifactRevision(baseline);
+-		if (rev === record.entry.rev) return rev;
+-		const bundle = readFileSync(record.meta.clientPath);
+-		record.baseline = baseline;
+-		record.entry = graphRow(id, rev, record.meta);
+-		record.bundle = bundle;
+-		this.composed = this.compose();
+-		for (const notify of this.rebuildListeners) try {
+-			notify(id, rev);
+-		} catch (error) {
+-			this.ctx.logger.error(error);
+-		}
+-		this.notifyGraphChanged();
+-		return rev;
+-	}
+-	/**
+-	* Subscribe to bundle rebuilds; fires when {@link rebuilt} changes a rev. A rev an
+-	* entry restart publishes reaches only {@link onGraphChanged} listeners.
+-	* @param listener - receives the entry id and its new bundle rev.
+-	* @returns the unsubscriber.
+-	*/
+-	onRebuilt(listener) {
+-		this.rebuildListeners.add(listener);
+-		return () => {
+-			this.rebuildListeners.delete(listener);
+-		};
+-	}
+-	/**
+-	* Fires after any flush that recomposed the graph (row added/removed, or a
+-	* rebuilt rev change). Pull model: listeners re-read {@link graph}.
+-	* @param listener - notified with no payload.
+-	* @returns the unsubscriber.
+-	*/
+-	onGraphChanged(listener) {
+-		this.graphListeners.add(listener);
+-		return () => {
+-			this.graphListeners.delete(listener);
+-		};
+-	}
+-	compose() {
+-		const entries = orderByModuleGraph([...this.table.values()].map((record) => record.entry));
+-		const bootstrap = PARSER_PRELOAD_IDS.map((id) => this.table.get(id)).filter((record) => record !== void 0);
+-		const bootstrapIds = new Set(bootstrap.map((record) => record.entry.id));
+-		const application = entries.filter((entry) => !bootstrapIds.has(entry.id)).map((entry) => this.table.get(entry.id)).filter((record) => record !== void 0);
+-		const artifacts = [];
+-		for (const records of partitionComboRecords(bootstrap)) artifacts.push(buildBatch("bootstrap", records, this.readSourceMap));
+-		for (const records of partitionComboRecords(application)) artifacts.push(buildBatch("application", records, this.readSourceMap));
+-		const batchResponses = /* @__PURE__ */ new Map();
+-		for (const artifact of artifacts) {
+-			batchResponses.set(artifact.url, this.responses.get(artifact.url) ?? {
+-				body: artifact.scriptBody,
+-				contentType: "text/javascript; charset=utf-8"
+-			});
+-			batchResponses.set(artifact.sourceMapUrl, this.responses.get(artifact.sourceMapUrl) ?? {
+-				body: artifact.sourceMapBody,
+-				contentType: "application/json; charset=utf-8"
+-			});
+-		}
+-		const responses = new Map(batchResponses);
+-		for (const record of this.table.values()) {
+-			const artifact = buildCombo([record], this.readSourceMap, record.entry.rev);
+-			responses.set(artifact.url, responses.get(artifact.url) ?? this.responses.get(artifact.url) ?? {
+-				body: artifact.scriptBody,
+-				contentType: "text/javascript; charset=utf-8"
+-			});
+-			responses.set(artifact.sourceMapUrl, responses.get(artifact.sourceMapUrl) ?? this.responses.get(artifact.sourceMapUrl) ?? {
+-				body: artifact.sourceMapBody,
+-				contentType: "application/json; charset=utf-8"
+-			});
+-		}
+-		for (const [resourceUrl, response] of this.responses) if (this.chunkRequest(new URL(resourceUrl, "http://x")) !== void 0) responses.set(resourceUrl, response);
+-		this.previousBatchResponses = this.batchResponses;
+-		this.batchResponses = batchResponses;
+-		this.responses = responses;
+-		const batches = artifacts.map((artifact) => artifact.descriptor);
+-		return {
+-			rev: shortHash(JSON.stringify({
+-				entries,
+-				batches
+-			})),
+-			release: this.release,
+-			entries,
+-			batches
+-		};
+-	}
+-	notifyGraphChanged() {
+-		for (const listener of this.graphListeners) try {
+-			listener();
+-		} catch (error) {
+-			this.ctx.logger.error(error);
+-		}
+-	}
+-	resolveMeta(loaderName, baseUrl) {
+-		const located = this.locatePkgJson(loaderName, baseUrl);
+-		if (located === void 0) return null;
+-		const { packageName, path: pkgPath } = located;
+-		const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+-		const dsh = pkg.dsh;
+-		const decl = parseDshClient(packageName, dsh !== null && typeof dsh === "object" ? dsh.client : void 0);
+-		if (decl === void 0 || decl.platform !== "web") return null;
+-		const clientRel = clientExportOf(packageName, pkg.exports);
+-		if (clientRel === void 0) throw new Error(`client-modules: ${packageName} declares dsh.client but exports no "./client" bundle`);
+-		return {
+-			packageName,
+-			meta: {
+-				clientPath: join(dirname(pkgPath), clientRel),
+-				manifestPath: pkgPath,
+-				...decl.inject !== void 0 ? { inject: decl.inject } : {},
+-				external: decl.external ?? [],
+-				immediately: decl.immediately === true
+-			}
+-		};
+-	}
+-	/**
+-	* Locate the manifest of the package the Loader mounts for a row. The row's
+-	* module location is authoritative: the specifier resolves through the same
+-	* Loader resolution that imported the row's host half — including any
+-	* active ESM hooks — and the nearest ancestor manifest declaring the name
+-	* owns the module. Tree-anchored `require` resolution remains only for
+-	* runtimes without Node internals.
+-	* @param loaderName - module specifier of the loader row.
+-	* @param baseUrl - resolution base of the tree that owns the row.
+-	* @returns the manifest path, or `undefined` when the name resolves to no package root.
+-	*/
+-	locatePkgJson(loaderName, baseUrl) {
+-		if (loaderName.startsWith("cordis:")) return void 0;
+-		const pathLike = loaderName.startsWith(".") || loaderName.startsWith("file:") || isAbsolute(loaderName);
+-		const expectedPackageName = pathLike ? void 0 : exactPackageSpecifier(loaderName);
+-		if (!pathLike && expectedPackageName === void 0) return void 0;
+-		const internal = this.ctx.loader.internal;
+-		if (internal === void 0 || typeof Reflect.get(internal, "resolveSync") !== "function") {
+-			if (expectedPackageName === void 0) {
+-				const moduleUrl = loaderName.startsWith("file:") ? loaderName : isAbsolute(loaderName) ? pathToFileURL(loaderName).href : new URL(loaderName, baseUrl).href;
+-				return this.nearestPackage(moduleUrl);
+-			}
+-			try {
+-				return {
+-					path: createRequire(baseUrl).resolve(`${expectedPackageName}/package.json`),
+-					packageName: expectedPackageName
+-				};
+-			} catch {
+-				return;
+-			}
+-		}
+-		let moduleUrl;
+-		try {
+-			moduleUrl = internal.version === "v2" ? internal.resolveSync(baseUrl, {
+-				specifier: loaderName,
+-				attributes: {}
+-			}).url : internal.resolveSync(loaderName, baseUrl, {}).url;
+-		} catch {
+-			return;
+-		}
+-		return this.nearestPackage(moduleUrl, expectedPackageName);
+-	}
+-	nearestPackage(moduleUrl, expectedPackageName) {
+-		if (!moduleUrl.startsWith("file:")) return void 0;
+-		let dir = dirname(fileURLToPath(moduleUrl));
+-		while (true) {
+-			const candidate = join(dir, "package.json");
+-			if (existsSync(candidate)) try {
+-				const name = JSON.parse(readFileSync(candidate, "utf8")).name;
+-				if (typeof name === "string" && (expectedPackageName === void 0 || name === expectedPackageName)) return {
+-					path: candidate,
+-					packageName: name
+-				};
+-			} catch {}
+-			const parent = dirname(dir);
+-			if (parent === dir) break;
+-			dir = parent;
+-		}
+-	}
+-	sourceKey(loaderName, baseUrl) {
+-		return `${baseUrl}\0${loaderName}`;
+-	}
+-	/** Capture the bundle stats before reading its bytes. */
+-	captureArtifactBaseline(clientPath) {
+-		const bundle = statSync(clientPath);
+-		return {
+-			path: clientPath,
+-			mtimeMs: bundle.mtimeMs,
+-			ctimeMs: bundle.ctimeMs,
+-			size: bundle.size
+-		};
+-	}
+-	/**
+-	* Run one filesystem read of a declared client bundle.
+-	* @param pkgName - package that declares the client bundle.
+-	* @param clientPath - absolute path of the built client artifact.
+-	* @param read - the stat or read of `clientPath`.
+-	* @returns the read's result.
+-	* @throws {MissingClientBundleError} when the read fails with `ENOENT`; other filesystem errors are rethrown unchanged.
+-	*/
+-	readClientBundle(pkgName, clientPath, read) {
+-		try {
+-			return read();
+-		} catch (error) {
+-			if (error.code !== "ENOENT") throw error;
+-			throw new MissingClientBundleError(pkgName, clientPath, error);
+-		}
+-	}
+-	/** Treat a missing, torn, or malformed development map as an identity section. */
+-	readSourceMap = (clientPath) => {
+-		try {
+-			return readSourceMap(clientPath);
+-		} catch (error) {
+-			this.ctx.logger.warn(error);
+-			return;
+-		}
+-	};
+-	/**
+-	* Reconcile one entry name against its sources at flush start.
+-	* @param entryName - Loader entry name being reconciled.
+-	* @param entries - same-name entries collected at flush start.
+-	* @param onError - receives package reconciliation failures.
+-	* @returns whether the table changed.
+-	*/
+-	processOne(entryName, entries, onError) {
+-		const nextSources = /* @__PURE__ */ new Map();
+-		for (const entry of entries) {
+-			if (entry.fiber === void 0 || entry.disabled) continue;
+-			const source = this.resolveSource(entry);
+-			if (source !== void 0) nextSources.set(source.sourceKey, source);
+-		}
+-		const affectedPackages = /* @__PURE__ */ new Set();
+-		for (const [sourceKey, source] of this.sources) {
+-			if (source.loaderName !== entryName) continue;
+-			affectedPackages.add(source.packageName);
+-			if (!nextSources.has(sourceKey)) this.sources.delete(sourceKey);
+-		}
+-		for (const [sourceKey, source] of nextSources) {
+-			affectedPackages.add(source.packageName);
+-			this.sources.set(sourceKey, source);
+-		}
+-		let changed = false;
+-		for (const packageName of affectedPackages) try {
+-			if (this.reconcilePackage(packageName)) changed = true;
+-		} catch (error) {
+-			onError(error instanceof Error ? error : new Error(String(error)));
+-		}
+-		return changed;
+-	}
+-	resolveSource(entry) {
+-		const loaderName = entry.options.name;
+-		const baseUrl = entry.parent.tree.ctx.baseUrl;
+-		if (baseUrl === void 0) throw new Error(`client-modules: loader entry ${loaderName} has no resolution base URL`);
+-		const resolved = this.resolveMeta(loaderName, baseUrl);
+-		if (resolved === null) return void 0;
+-		return {
+-			...resolved,
+-			loaderName,
+-			baseUrl,
+-			sourceKey: this.sourceKey(loaderName, baseUrl)
+-		};
+-	}
+-	reconcilePackage(packageName) {
+-		const sources = [];
+-		for (const source of this.sources.values()) if (source.packageName === packageName) sources.push(source);
+-		if (sources.length > 1) {
+-			const locations = sources.map((source) => `${JSON.stringify(source.loaderName)} from ${source.baseUrl}`).join(", ");
+-			throw new Error(`client-modules: package ${packageName} resolves from multiple active Loader sources: ${locations}; remove one entry`);
+-		}
+-		const source = sources[0];
+-		if (source === void 0) return this.table.delete(packageName);
+-		const { clientPath } = source.meta;
+-		const baseline = this.readClientBundle(packageName, clientPath, () => this.captureArtifactBaseline(clientPath));
+-		const entry = graphRow(packageName, artifactRevision(baseline), source.meta);
+-		const current = this.table.get(packageName);
+-		if (current?.sourceKey === source.sourceKey && isDeepStrictEqual(current.meta, source.meta) && isDeepStrictEqual(current.entry, entry)) return false;
+-		this.table.set(packageName, {
+-			entry,
+-			loaderName: source.loaderName,
+-			sourceKey: source.sourceKey,
+-			meta: source.meta,
+-			bundle: this.readClientBundle(packageName, clientPath, () => readFileSync(clientPath)),
+-			baseline
+-		});
+-		return true;
+-	}
+-	flush(onError) {
+-		if (this.dirty.size === 0) return;
+-		const entriesByName = /* @__PURE__ */ new Map();
+-		try {
+-			for (const entry of this.ctx.loader.entries()) {
+-				const name = entry.options.name;
+-				const entries = entriesByName.get(name);
+-				if (entries) entries.push(entry);
+-				else entriesByName.set(name, [entry]);
+-			}
+-		} catch (error) {
+-			this.dirty.clear();
+-			onError(error instanceof Error ? error : new Error(String(error)));
+-			return;
+-		}
+-		let changed = false;
+-		for (const entryName of [...this.dirty]) {
+-			this.dirty.delete(entryName);
+-			try {
+-				if (this.processOne(entryName, entriesByName.get(entryName) ?? [], onError)) changed = true;
+-			} catch (error) {
+-				onError(error instanceof Error ? error : new Error(String(error)));
+-			}
+-		}
+-		if (!changed) return;
+-		let composed;
+-		try {
+-			composed = this.compose();
+-		} catch (error) {
+-			onError(error);
+-			return;
+-		}
+-		this.composed = composed;
+-		this.notifyGraphChanged();
+-	}
+-	/** Match an exact current-revision package-local chunk URL without reading its file. */
+-	chunkRequest(requestUrl) {
+-		const resourceUrl = `${requestUrl.pathname}${requestUrl.search}`;
+-		for (const record of this.table.values()) {
+-			const prefix = `/plugins/${record.entry.id}/`;
+-			if (!requestUrl.pathname.startsWith(prefix)) continue;
+-			const requested = requestUrl.pathname.slice(prefix.length);
+-			const sourceMap = requested.endsWith(".map");
+-			const fileName = sourceMap ? requested.slice(0, -4) : requested;
+-			if (!CLIENT_CHUNK.test(fileName) || fileName === "client.node.js" || fileName.startsWith("client.node.")) return void 0;
+-			if (resourceUrl !== chunkUrl(record.entry.id, fileName, record.entry.rev, sourceMap)) return void 0;
+-			return {
+-				record,
+-				fileName,
+-				sourceMap,
+-				resourceUrl
+-			};
+-		}
+-	}
+-	/** Build a package-local chunk response only when its URL is requested. */
+-	chunkResponse(requestUrl) {
+-		const request = this.chunkRequest(requestUrl);
+-		if (request === void 0) return void 0;
+-		const { record, fileName, sourceMap, resourceUrl } = request;
+-		const clientPath = join(dirname(record.meta.clientPath), fileName);
+-		if (!existsSync(clientPath)) return void 0;
+-		const sourceMapUrl = chunkMapReference(fileName, record.entry.rev);
+-		const resource = async () => ({
+-			id: record.entry.id,
+-			rev: record.entry.rev,
+-			clientPath,
+-			fileName,
+-			bundle: await readFile(clientPath)
+-		});
+-		const response = sourceMap ? {
+-			body: lazyBody(async () => buildComboSourceMap([await resource()], this.readSourceMap, fileName)),
+-			contentType: "application/json; charset=utf-8"
+-		} : {
+-			body: lazyBody(async () => buildComboScript([await resource()], sourceMapUrl)),
+-			contentType: "text/javascript; charset=utf-8"
+-		};
+-		this.responses.set(resourceUrl, response);
+-		return response;
+-	}
+-	/**
+-	* Answer one package-asset request. Node's `require.resolve` applies the
+-	* package's `./assets/*` export as a self-reference, so unexported,
+-	* `.`/`..`, missing, and directory paths answer 404. The build writes each
+-	* asset's content revision into its file name, so a served path names one
+-	* content: the body streams from disk on every request, and the path is the
+-	* entity tag.
+-	* @param method - request method.
+-	* @param record - the active row of the addressed package, or undefined when it is not active.
+-	* @param assetPath - percent-encoded path below the package's `assets/` route segment.
+-	* @param ifNoneMatch - request `If-None-Match` field.
+-	* @returns the route answer.
+-	*/
+-	assetResponse(method, record, assetPath, ifNoneMatch) {
+-		if (record === void 0 || assetPath === "") return { status: 404 };
+-		let file;
+-		try {
+-			file = createRequire(record.meta.manifestPath).resolve(`${record.entry.id}/${PACKAGE_ASSET_SEGMENT}/${decodeURIComponent(assetPath)}`);
+-		} catch {
+-			return { status: 404 };
+-		}
+-		const mediaType = packageAssetMediaType(file);
+-		if (mediaType === void 0) return { status: 404 };
+-		const headers = {
+-			"content-type": mediaType,
+-			"cache-control": IMMUTABLE_CACHE,
+-			etag: `"${assetPath}"`,
+-			"x-content-type-options": "nosniff",
+-			...mediaType === "image/svg+xml" ? { "content-security-policy": "script-src 'none'" } : {}
+-		};
+-		if (ifNoneMatch === headers.etag) return {
+-			status: 304,
+-			headers
+-		};
+-		return {
+-			status: 200,
+-			headers,
+-			...method === "HEAD" ? {} : { body: createReadStream(file) }
+-		};
+-	}
+-	/**
+-	* Answer one `/plugins` request. A `/plugins/<package>/assets/` path is
+-	* answered by the package-asset route alone; any other path is an advertised
+-	* combo or its map, a prior startup generation, or a current-revision
+-	* package-local chunk, in that order, and otherwise 404.
+-	*/
+-	async bundleResource(method, url, ifNoneMatch) {
+-		if (method !== "GET" && method !== "HEAD") return { status: 405 };
+-		const requestUrl = new URL(url, "http://x");
+-		const asset = PACKAGE_ASSET_PATH.exec(requestUrl.pathname);
+-		if (asset !== null) {
+-			const [, packageName = "", assetPath = ""] = asset;
+-			return this.assetResponse(method, this.table.get(packageName), assetPath, ifNoneMatch);
+-		}
+-		const resourceUrl = `${requestUrl.pathname}${requestUrl.search}`;
+-		const response = this.responses.get(resourceUrl) ?? this.previousBatchResponses.get(resourceUrl) ?? this.chunkResponse(requestUrl);
+-		if (response !== void 0) return {
+-			status: 200,
+-			headers: {
+-				"content-type": response.contentType,
+-				"cache-control": IMMUTABLE_CACHE
+-			},
+-			...method === "HEAD" ? {} : { body: await response.body() }
+-		};
+-		return { status: 404 };
+-	}
+-};
+-//#endregion
+-export { ClientModuleRegistry, ClientModuleRegistry as default, bootInjections, orderByModuleGraph, stripClientSuffix };
++import { createRequire } from "node:module";
++import { createHash } from "node:crypto";
++import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
++import { readFile } from "node:fs/promises";
++import { dirname, isAbsolute, join } from "node:path";
++import { Readable } from "node:stream";
++import { fileURLToPath, pathToFileURL } from "node:url";
++import { isDeepStrictEqual } from "node:util";
++import { Service } from "@deepseek-ai/cordis";
++//#region lib/types/assets.js
++/** Route segment between a package name and its asset path. */
++const PACKAGE_ASSET_SEGMENT = "assets";
++/** Media type served for each supported asset extension, keyed by the lowercase extension with its dot. */
++const PACKAGE_ASSET_MEDIA_TYPES = new Map([
++	[".svg", "image/svg+xml"],
++	[".png", "image/png"],
++	[".webp", "image/webp"],
++	[".jpg", "image/jpeg"],
++	[".jpeg", "image/jpeg"]
++]);
++/**
++* Look up the media type of an asset path.
++* @param assetPath - file path or URL path; only its final extension is read, case-insensitively.
++* @returns the served media type, or undefined when the extension is unsupported.
++*/
++function packageAssetMediaType(assetPath) {
++	const name = assetPath.slice(Math.max(assetPath.lastIndexOf("/"), assetPath.lastIndexOf("\\")) + 1);
++	const dot = name.lastIndexOf(".");
++	return dot <= 0 ? void 0 : PACKAGE_ASSET_MEDIA_TYPES.get(name.slice(dot).toLowerCase());
++}
++//#endregion
++//#region lib/types/client/manifest.js
++/**
++* Client module system: the browser peer of Node's internal ESM loader, built
++* as a lazy CJS table. The vendored cordis Loader consumes this object
++* through its `internal` contract (the only call site is `EntryTree.import` →
++* `internal.import`), which keeps entry governance (fiber lifecycle, inject
++* waiting, update/refresh) entirely on the vendored side while this package
++* owns code arrival.
++*
++* Lazy CJS model: executing a plugin bundle only REGISTERS its
++* factory (`window.__ModuleLoader__.load({id, factory})`); every module body
++* side effect — including CSS injection — lives inside the factory closure
++* and runs at materialization, not at script execution. Materialization
++* (factory(require) → exports) happens on first import/require and is
++* memoized in {@link ClientModuleLoader.loadCache}; a factory that requires
++* another registered-but-unmaterialized module materializes it recursively,
++* so load order needs no external sequencing.
++*
++* Resolution branch order (import): seed word → shell instance; memoized
++* record → exports; graph row → register its dependency factories and own
++* factory; registered factory → materialize; anything else → throw (loud —
++* the runtime mirror of the build-time bundle purity gate).
++* The synchronous `require` handed to factories walks the same order minus
++* the load branch. Loading is async, so a requested dynamic package must have
++* registered its factory before a consumer materializes.
++*
++* This file is the browser-safe contract face (zero node imports): the
++* `__DSH_BOOT__` wire types, the boot-manifest parser, and the boundaries around
++* {@link ClientModuleSystem}. The package root is the host-side service that
++* composes the wire.
++*/
++/**
++* Validate an optional string-array field read from a `dsh.client` declaration
++* or from the boot wire.
++* @param subject - diagnostic prefix naming the package or the wire row.
++* @param field - field name as it appears in the diagnostic.
++* @param value - the raw field value.
++* @returns the validated array, or undefined when the field is absent.
++* @throws {Error} when the value is present but is not an array of strings.
++*/
++function optionalStringArray(subject, field, value) {
++	if (value === void 0) return void 0;
++	if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) throw new Error(`client-modules: ${subject} ${field} must be a string array`);
++	return value;
++}
++/**
++* Narrow an unknown parsed JSON value to the `dsh.client` declaration. Shared
++* by the node half's Loader scan and the roster generator, so both read a
++* package's browser declaration through one validator.
++* @param pkgName - package name used as the diagnostic prefix.
++* @param value - the raw `dsh.client` field of the package manifest.
++* @returns the validated declaration, or undefined when the field is absent.
++* @throws {Error} when the field is present but any member is malformed.
++*/
++function parseDshClient(pkgName, value) {
++	if (value === void 0) return void 0;
++	if (typeof value !== "object" || value === null) throw new Error(`client-modules: ${pkgName} has a non-object dsh.client declaration`);
++	const decl = value;
++	if (typeof decl.platform !== "string") throw new Error(`client-modules: ${pkgName} dsh.client.platform must be a string`);
++	const inject = optionalStringArray(pkgName, "dsh.client.inject", decl.inject);
++	const external = optionalStringArray(pkgName, "dsh.client.external", decl.external);
++	if (decl.immediately !== void 0 && typeof decl.immediately !== "boolean") throw new Error(`client-modules: ${pkgName} dsh.client.immediately must be a boolean`);
++	return {
++		platform: decl.platform,
++		...inject !== void 0 ? { inject } : {},
++		...external !== void 0 ? { external } : {},
++		...decl.immediately !== void 0 ? { immediately: decl.immediately } : {}
++	};
++}
++/**
++* The bare package-root specifier `specifier` names, or undefined for a subpath, a path, or any scheme-qualified
++* specifier (`cordis:` builtins, `node:` modules, URLs).
++* @param specifier - Loader row name.
++* @returns the package name, or undefined.
++*/
++function exactPackageSpecifier(specifier) {
++	if (specifier.startsWith("@")) {
++		const parts = specifier.split("/");
++		return parts.length === 2 && parts.every(Boolean) ? specifier : void 0;
++	}
++	return specifier.length > 0 && !specifier.includes("/") && !specifier.includes(":") ? specifier : void 0;
++}
++/**
++* Normalize a module specifier onto the graph row that owns it: a plugin bundle
++* IS its package's client half, so `<id>/client` (the exports subpath external
++* bundles emit) and the bare package name resolve to the same exports. Both the
++* require path and graph composition normalize here, which is what lets each
++* importing package request the subpath its own code imports.
++* @param spec - module specifier as a bundle requires it or a declaration spells it.
++* @returns the specifier with a trailing `/client` removed.
++*/
++function stripClientSuffix(spec) {
++	return spec.endsWith("/client") ? spec.slice(0, -7) : spec;
++}
++//#endregion
++//#region lib/types/index.js
++/**
++* Node half of the client module system (`dsh.client` dual-face package): scans
++* the host Loader's entries for packages declaring `dsh.client`, composes the
++* `window.__DSH_BOOT__` entry graph (wire single source: {@link WebBootEntry}
++* in `./client/manifest.ts`) in module-graph order, serves one-or-more-plugin
++* combo scripts plus their source maps, package-local chunks, and the
++* content-revisioned `./assets/*` exports of active client packages,
++* contributes the registration facade, application preloads, bootstrap scripts,
++* and graph to the webserver's index injection table, and provides the
++* `clientModules` service (the HMR node half's registration/notification
++* face).
++*
++* Package reconciliation is incremental by Loader entry name.
++* Every cordis `internal/plugin` emission (fiber construction/disposal) marks
++* the fiber's entry name dirty; a microtask flush reconciles each dirty name
++* against the Loader entries indexed at the start of that flush. Synchronous
++* package resolution must not add or remove Loader entries during reconciliation.
++* The activation pass seeds the same pending names and flushes synchronously,
++* so initial activation and steady state share one implementation. Each
++* reconciliation reads the package manifest and the bundle metadata again,
++* so an entry that restarts after its package was reinstalled or moved
++* publishes them as they are now; an unchanged result publishes nothing and
++* does not read the bundle. The manifest package name identifies the browser
++* module; distinct active Loader sources for that package are a composition
++* error. Bundle rebuilds outside
++* an entry restart reach the graph through {@link ClientModuleRegistry.rebuilt}.
++* @module @deepseek-ai/dsh-client-modules
++*/
++/** Recovery instruction shared by grouped startup and steady-state bundle diagnostics. */
++const CLIENT_BUNDLE_BUILD_INSTRUCTION = "run `pnpm run build` before launch";
++/** Missing built client export, retained as structured data for activation-error grouping. */
++var MissingClientBundleError = class extends Error {
++	packageName;
++	clientPath;
++	constructor(packageName, clientPath, cause) {
++		super([
++			`client-modules: client bundle not found; ${CLIENT_BUNDLE_BUILD_INSTRUCTION}:`,
++			`  package: ${packageName}`,
++			`  path: ${clientPath}`
++		].join("\n"), { cause });
++		this.packageName = packageName;
++		this.clientPath = clientPath;
++	}
++};
++/** Activation failures grouped by actionable package-build errors and unrelated failures. */
++var ClientPackageCompositionError = class extends AggregateError {
++	constructor(failures) {
++		const missingBundles = failures.filter((error) => error instanceof MissingClientBundleError);
++		const otherFailures = failures.filter((error) => !(error instanceof MissingClientBundleError));
++		const packageNoun = failures.length === 1 ? "package" : "packages";
++		const lines = [`client-modules: ${String(failures.length)} client ${packageNoun} failed to compose:`];
++		if (missingBundles.length > 0) {
++			lines.push(`  client bundles not found; ${CLIENT_BUNDLE_BUILD_INSTRUCTION}:`);
++			for (const error of missingBundles) lines.push(`    - package: ${error.packageName}`, `      path: ${error.clientPath}`);
++		}
++		if (otherFailures.length > 0) lines.push("  other failures:", ...otherFailures.map((error) => `    - ${error.message}`));
++		super(failures, lines.join("\n"));
++	}
++};
++/** Versioned code is immutable; mismatched revisions are rejected instead of serving newer bytes. */
++const IMMUTABLE_CACHE = "public, max-age=31536000, immutable";
++/** Generated request URLs stay below conservative browser and intermediary request-target limits. */
++const MAX_COMBO_URL_BYTES = 3 * 1024;
++const HASH_REVISION_LENGTH = 12;
++const COMBO_REVISION_PLACEHOLDER = "0".repeat(HASH_REVISION_LENGTH);
++/** Source-map trailer emitted by tsdown at the end of every client bundle. */
++const SOURCE_MAP_TRAILER = /(?:\r?\n)?\/\/# sourceMappingURL=[^\r\n]*(?:\r?\n)?$/;
++/** Debugger source name appended to page bundles in the WebWorker image. */
++const SOURCE_URL_TRAILER = /(?:\r?\n)?\/\/# sourceURL=([^\r\n]+)(?:\r?\n)?$/;
++/** Published package-local client chunk names accepted by the on-demand route. */
++const CLIENT_CHUNK = /^client\.[A-Za-z0-9][A-Za-z0-9._-]*\.js$/;
++/** Resolve `exports["./client"]` to a relative path, accepting the string and one-level conditional forms. */
++function clientExportOf(pkgName, exportsField) {
++	if (typeof exportsField !== "object" || exportsField === null) return void 0;
++	const client = exportsField["./client"];
++	if (client === void 0) return void 0;
++	if (typeof client === "string") return client;
++	if (typeof client === "object" && client !== null) {
++		const fallback = client.default;
++		if (typeof fallback === "string") return fallback;
++	}
++	throw new Error(`client-modules: ${pkgName} exports["./client"] must be a string or an object with a string default`);
++}
++/** sha1 metadata hash shortened to 12 hex chars. */
++function shortHash(input) {
++	return createHash("sha1").update(input).digest("hex").slice(0, HASH_REVISION_LENGTH);
++}
++/** Hash several response fields without allowing bytes to move across field boundaries. */
++function framedHash(domain, parts) {
++	const hash = createHash("sha1").update(domain).update("\0");
++	for (const part of parts) hash.update(`${String(Buffer.byteLength(part))}:`).update(part);
++	return hash.digest("hex").slice(0, HASH_REVISION_LENGTH);
++}
++/** Identify an entry's build from filesystem metadata without hashing its contents. */
++function artifactRevision(baseline) {
++	return framedHash("plugin-artifact", [
++		String(baseline.mtimeMs),
++		String(baseline.ctimeMs),
++		String(baseline.size)
++	]);
++}
++/** Absolute route prefix serving every plugin resource. */
++const PLUGIN_ROUTE = "/plugins";
++/**
++* `/plugins/<package>/assets/<path>`. A scoped package name spans two segments
++* (`@scope/name`); an unscoped name never starts with `@`, so `@scope/assets/…`
++* stays a chunk request of the package `@scope/assets`.
++*/
++const PACKAGE_ASSET_PATH = /^\/plugins\/(@[^/]+\/[^/]+|[^@/][^/]*)\/assets\/(.*)$/;
++/** Expose a Node read stream as a shell-carrier Response body; cancelling the body closes the stream. */
++function transforStreamBody(stream) {
++	const chunks = stream[Symbol.asyncIterator]();
++	return new ReadableStream({
++		async pull(controller) {
++			const next = await chunks.next();
++			if (next.done === true) controller.close();
++			else controller.enqueue(next.value);
++		},
++		async cancel() {
++			await chunks.return?.();
++		}
++	});
++}
++/**
++* Expose a held bundle buffer as a Response body without copying it: the
++* single chunk is the buffer itself, which readers must not modify.
++*/
++function heldBody(buffer) {
++	return new ReadableStream({ start(controller) {
++		controller.enqueue(buffer);
++		controller.close();
++	} });
++}
++/** Combo query addressing one ordered plugin-file list. */
++function comboSearch(ids, rev, sourceMap = false) {
++	return `??${ids.map((id) => `${id}/client.js${sourceMap ? ".map" : ""}`).join(",")}&rev=${rev}`;
++}
++/** Absolute route URL for one combo resource. */
++function comboUrl(ids, rev, sourceMap = false) {
++	return `${PLUGIN_ROUTE}/${comboSearch(ids, rev, sourceMap)}`;
++}
++/**
++* Browser reference to one combo resource: app-owned browser routes are
++* document-relative, so the route key's leading slash is stripped here, at the
++* boundary between the two halves. The rule and its reasons are owned by
++* .agents/notes/implemented/architecture/2026-09-14-web-document-relative-app-routes.md.
++*/
++function comboReference(ids, rev, sourceMap = false) {
++	return comboUrl(ids, rev, sourceMap).slice(1);
++}
++/** Absolute route URL for one package-local chunk. */
++function chunkUrl(id, fileName, rev, sourceMap = false) {
++	return `${PLUGIN_ROUTE}/${id}/${fileName}${sourceMap ? ".map" : ""}?rev=${rev}`;
++}
++/**
++* Source-map reference stamped into one chunk script. A script's map reference
++* resolves against that script's own directory rather than the document, so
++* this is the bare map file name, not the document-relative route.
++*/
++function chunkMapReference(fileName, rev) {
++	return `${fileName}.map?rev=${rev}`;
++}
++/** Measure the longest browser-facing combo URL used to partition a startup resource list. */
++function projectedComboUrlBytes(records) {
++	return Buffer.byteLength(comboReference(records.map((record) => record.entry.id), COMBO_REVISION_PLACEHOLDER, true));
++}
++/** Partition one phase in graph order without allowing a generated URL above the protocol limit. */
++function partitionComboRecords(records) {
++	const chunks = [];
++	let current = [];
++	for (const record of records) {
++		const candidate = [...current, record];
++		if (projectedComboUrlBytes(candidate) <= MAX_COMBO_URL_BYTES) {
++			current = candidate;
++			continue;
++		}
++		if (current.length === 0) throw new Error(`client-modules: ${record.entry.id} exceeds the ${String(MAX_COMBO_URL_BYTES)}-byte combo URL limit`);
++		chunks.push(current);
++		current = [record];
++		if (projectedComboUrlBytes(current) > MAX_COMBO_URL_BYTES) throw new Error(`client-modules: ${record.entry.id} exceeds the ${String(MAX_COMBO_URL_BYTES)}-byte combo URL limit`);
++	}
++	if (current.length > 0) chunks.push(current);
++	return chunks;
++}
++/** Remove bundle-local debug directives and retain their stable generated-file name. */
++function prepareSource(resource) {
++	let source = resource.bundle.toString("utf8");
++	const sourceUrl = SOURCE_URL_TRAILER.exec(source)?.[1];
++	source = source.replace(SOURCE_URL_TRAILER, "").replace(SOURCE_MAP_TRAILER, "");
++	if (!source.endsWith("\n")) source += "\n";
++	const fallbackSource = sourceUrl === void 0 ? `/plugins/${resource.id}/${resource.fileName}` : /^(?:[A-Za-z][A-Za-z\d+.-]*:|\/)/.test(sourceUrl) ? sourceUrl : `/${sourceUrl}`;
++	return {
++		source,
++		fallbackSource
++	};
++}
++/** Stamp a combo script's source-map reference onto its executable bytes. */
++function comboScript(input, sourceMapUrl) {
++	return Buffer.from(sourceMapUrl === void 0 ? input : `${input}//# sourceMappingURL=${sourceMapUrl}\n`);
++}
++/** Read and parse an optional source map when its combo-map endpoint is requested. */
++function readSourceMap(clientPath) {
++	let body;
++	try {
++		body = readFileSync(`${clientPath}.map`);
++	} catch (error) {
++		if (error.code === "ENOENT") return void 0;
++		throw error;
++	}
++	const value = JSON.parse(body.toString("utf8"));
++	const parsed = typeof value === "object" && value !== null ? value : void 0;
++	if (parsed === void 0 || parsed.version !== 3 || !Array.isArray(parsed.sources) || parsed.sources.some((source) => typeof source !== "string") || !Array.isArray(parsed.names) || parsed.names.some((name) => typeof name !== "string") || typeof parsed.mappings !== "string") throw new Error(`client-modules: ${clientPath}.map is not a regular Source Map v3 object`);
++	return parsed;
++}
++/** Count generated lines while assembling indexed-map section offsets. */
++function newlineCount(value) {
++	// `for (const char of value)` walks the string iterator one code point at a
++	// time and allocates each one; over multi-megabyte client bundles, counted
++	// on every combo build, that dominated Harness boot. indexOf scans natively
++	// and counts exactly the same "\n" occurrences.
++	let count = 0;
++	for (let index = value.indexOf("\n"); index !== -1; index = value.indexOf("\n", index + 1)) count += 1;
++	return count;
++}
++/** Resolve section sources against their original per-plugin map URL before combo relocation. */
++function comboSectionMap(resource, original) {
++	const sourcePaths = original.sources;
++	const sourceRoot = typeof original.sourceRoot === "string" ? original.sourceRoot : "";
++	const base = new URL(`/plugins/${resource.id}/client.js.map`, "http://dsh.invalid");
++	const relocated = sourcePaths.map((source) => {
++		const separator = sourceRoot !== "" && !sourceRoot.endsWith("/") && !source.startsWith("/") ? "/" : "";
++		const resolved = new URL(`${sourceRoot}${separator}${source}`, base);
++		return resolved.origin === base.origin ? `${resolved.pathname}${resolved.search}${resolved.hash}` : resolved.href;
++	});
++	const section = {
++		...original,
++		sources: relocated
++	};
++	delete section.sourceRoot;
++	return section;
++}
++/** Map each generated line to the same line in a bundled JavaScript source. */
++function identitySectionMap(source, sourceUrl) {
++	const lines = newlineCount(source);
++	const mappings = lines === 0 ? "" : `AAAA${";AACA".repeat(lines - 1)}`;
++	return {
++		version: 3,
++		names: [],
++		sources: [sourceUrl],
++		sourcesContent: [source],
++		mappings
++	};
++}
++/**
++* Run one producer in the first requester's microtask, not off-thread, and share its settlement. A rejected run is
++* dropped once it settles, so the next request produces again.
++*/
++function lazyBody(produce) {
++	let result;
++	return () => {
++		result ??= Promise.resolve().then(produce).catch((error) => {
++			result = void 0;
++			throw error;
++		});
++		return result;
++	};
++}
++/** Derive one combo revision from the ordered immutable row revisions. */
++function comboRevision(resources) {
++	return framedHash("combo", resources.flatMap((resource) => [resource.id, resource.rev]));
++}
++/** Concatenate one or more factory registrations without reading or composing source maps. */
++function buildComboScript(resources, sourceMapUrl) {
++	let source = "";
++	for (const resource of resources) source += `${prepareSource(resource).source};\n`;
++	return comboScript(source, sourceMapUrl);
++}
++/** Compose one indexed map from source-map files read only for this request. */
++function buildComboSourceMap(resources, sourceMapOf, fileName = "client.js") {
++	const sections = [];
++	let line = 0;
++	for (const resource of resources) {
++		const prepared = prepareSource(resource);
++		const sourceMap = sourceMapOf(resource.clientPath);
++		let section = identitySectionMap(prepared.source, prepared.fallbackSource);
++		if (sourceMap !== void 0) try {
++			section = comboSectionMap(resource, sourceMap);
++		} catch {}
++		sections.push({
++			offset: {
++				line,
++				column: 0
++			},
++			map: section
++		});
++		line += newlineCount(`${prepared.source};\n`);
++	}
++	return Buffer.from(`${JSON.stringify({
++		version: 3,
++		file: fileName,
++		sections
++	})}\n`);
++}
++/** Describe one combo and defer its executable and debug payloads independently. */
++function buildCombo(records, sourceMapOf, revision) {
++	const resources = records.map((record) => ({
++		id: record.entry.id,
++		rev: record.entry.rev,
++		clientPath: record.meta.clientPath,
++		fileName: "client.js",
++		bundle: record.bundle
++	}));
++	const rev = revision ?? comboRevision(resources);
++	const entries = resources.map((resource) => resource.id);
++	return {
++		url: comboUrl(entries, rev),
++		rev,
++		entries,
++		sourceMapUrl: comboUrl(entries, rev, true),
++		scriptBody: lazyBody(() => buildComboScript(resources, comboSearch(entries, rev, true))),
++		sourceMapBody: lazyBody(() => buildComboSourceMap(resources, sourceMapOf))
++	};
++}
++const recordComboCache = /* @__PURE__ */ new WeakMap();
++/** Reuse one-record combo metadata until the record's content revision changes. */
++function recordCombo(record, sourceMapOf) {
++	const cached = recordComboCache.get(record);
++	if (cached?.rev === record.entry.rev) return cached.artifact;
++	const artifact = buildCombo([record], sourceMapOf, record.entry.rev);
++	recordComboCache.set(record, { rev: record.entry.rev, artifact });
++	return artifact;
++}
++/** Add initial-load scheduling metadata to a combo artifact. */
++function buildBatch(phase, records, sourceMapOf) {
++	const artifact = buildCombo(records, sourceMapOf);
++	return {
++		...artifact,
++		descriptor: {
++			phase,
++			url: artifact.url.slice(1),
++			rev: artifact.rev,
++			entries: artifact.entries
++		}
++	};
++}
++/** Graph row for one bundle rev (the reference carries the rev as its cache-busting query). */
++function graphRow(id, rev, fields) {
++	return {
++		id,
++		url: comboReference([id], rev),
++		rev,
++		...fields.inject !== void 0 ? { inject: fields.inject } : {},
++		...fields.immediately ? { immediately: true } : {},
++		...fields.external.length > 0 ? { external: fields.external } : {}
++	};
++}
++/**
++* Order composed rows so every requested dynamic package precedes its
++* consumers. An `external` specifier is either the package row it names
++* (`<pkg>/client` aliases the bare package) or a static-table name that adds no
++* graph edge.
++* @param entries - composed rows in scan order.
++* @returns the same rows reordered; scan order breaks every tie.
++* @throws {Error} when a row requests itself or when the module graph has a
++* cycle; the message lists the packages on it.
++*/
++function orderByModuleGraph(entries) {
++	const rowsById = /* @__PURE__ */ new Map();
++	for (const entry of entries) rowsById.set(entry.id, entry);
++	const ordered = [];
++	const placed = /* @__PURE__ */ new Set();
++	const open = [];
++	const visit = (entry) => {
++		if (placed.has(entry.id)) return;
++		const cycleStart = open.indexOf(entry.id);
++		if (cycleStart !== -1) throw new Error(`client-modules: module graph cycle ${[...open.slice(cycleStart), entry.id].join(" -> ")} — a requested package row must precede its consumers, and factory-form CJS cannot deliver partial exports`);
++		open.push(entry.id);
++		for (const name of entry.external ?? []) {
++			const dependency = rowsById.get(name) ?? rowsById.get(stripClientSuffix(name));
++			if (dependency === entry) throw new Error(`client-modules: "${entry.id}" requests module "${name}" that it answers itself — a row must not declare its own package in dsh.client.external`);
++			if (dependency !== void 0) visit(dependency);
++		}
++		open.pop();
++		placed.add(entry.id);
++		ordered.push(entry);
++	};
++	for (const entry of entries) visit(entry);
++	return ordered;
++}
++/** Bootstrap package whose ordinary client bundle supplies the module-system implementation. */
++const CLIENT_MODULES_ID = "@deepseek-ai/dsh-client-modules";
++/** Dynamic bundles grouped into the parser bootstrap batch before the Vite shell. */
++const PARSER_PRELOAD_IDS = [CLIENT_MODULES_ID];
++/**
++* The boot protocol as index injection rows. The inline registration queue
++* precedes the application-batch preload and the blocking bootstrap batch. Its
++* `create()` method materializes the modules
++* bundle, delegates construction to that bundle, and leaves the same facade
++* in live-registration mode. The graph global follows before the shell reads
++* it.
++* @param graph - the composed entry graph.
++* @returns head rows in execution order: queue script, application preloads,
++* blocking bootstrap scripts, graph global.
++*/
++function bootInjections(graph) {
++	const queue = `(()=>{
++const pendingQueue=[]
++window.__ModuleLoader__={
++  mode:"queue",
++  pendingQueue,
++  load(registration){pendingQueue.push(registration)},
++  create(options){
++    if(this.mode!=="queue")throw new Error("client-modules: window.__ModuleLoader__.create called after module-system boot")
++    const index=pendingQueue.findIndex(registration=>registration.id===${JSON.stringify(CLIENT_MODULES_ID)})
++    const registration=pendingQueue[index]
++    if(registration===undefined)throw new Error("client-modules: HTML did not preload ${CLIENT_MODULES_ID}/client.js")
++    pendingQueue.splice(index,1)
++    const exports=registration.factory(specifier=>{
++      throw new Error('client-modules: ${CLIENT_MODULES_ID}/client.js requested external "'+specifier+'" before the module system existed')
++    })
++    if(typeof exports!=="object"||exports===null||typeof exports.createClientModuleSystem!=="function"||typeof exports.apply!=="function"){
++      throw new Error("client-modules: ${CLIENT_MODULES_ID}/client.js did not export the bootstrap module face")
++    }
++    return exports.createClientModuleSystem(this,{id:registration.id,exports},options)
++  }
++}
++})()`;
++	const bootstrap = graph.batches.filter((batch) => batch.phase === "bootstrap");
++	const application = graph.batches.filter((batch) => batch.phase === "application");
++	const rows = [{
++		kind: "script",
++		placement: "head",
++		text: queue
++	}];
++	for (const batch of application) rows.push({
++		kind: "script-preload",
++		src: batch.url
++	});
++	for (const batch of bootstrap) rows.push({
++		kind: "script-src",
++		placement: "head",
++		src: batch.url
++	});
++	rows.push({
++		kind: "global",
++		name: "__DSH_BOOT__",
++		value: graph
++	});
++	return rows;
++}
++/**
++* The web plugin table service: incremental `dsh.client` scan + wire composition
++* + bundle and package-asset route + index injection rows. Construction runs
++* the activation scan synchronously — a malformed declaration or missing bundle among the
++* already-loaded entries aggregates into one loud throw (FAILED fiber; the
++* boot activation audit reports it).
++*/
++var ClientModuleRegistry = class extends Service {
++	static inject = ["loader"];
++	/**
++	* Host release identity published in every graph: this package's version, which releases share
++	* with the CLI, and the source commit the client build fixes into the built Host artifact.
++	*/
++	release;
++	table = /* @__PURE__ */ new Map();
++	sources = /* @__PURE__ */ new Map();
++	rebuildListeners = /* @__PURE__ */ new Set();
++	graphListeners = /* @__PURE__ */ new Set();
++	dirty = /* @__PURE__ */ new Set();
++	responses = /* @__PURE__ */ new Map();
++	batchResponses = /* @__PURE__ */ new Map();
++	/** One prior graph generation covers a request racing the HMR recomposition that replaced its URL. */
++	previousBatchResponses = /* @__PURE__ */ new Map();
++	flushQueued = false;
++	composed;
++	/**
++	* Build the service: subscribe, seed, and run the activation flush.
++	* Bundle routes follow the optional Web carrier's injected lifecycle.
++	* @param ctx - plugin context carrying Loader and an optional Web carrier.
++	*/
++	constructor(ctx) {
++		super(ctx, "clientModules");
++		const { version } = createRequire(import.meta.url)("../package.json");
++		const commit = "3f85d88";
++		this.release = {
++			version,
++			commit
++		};
++		ctx.on("internal/plugin", (fiber) => {
++			const entryName = fiber.entry?.options.name;
++			if (entryName === void 0) return;
++			this.dirty.add(entryName);
++			if (this.flushQueued) return;
++			this.flushQueued = true;
++			queueMicrotask(() => {
++				this.flushQueued = false;
++				this.flush((err) => {
++					ctx.logger.warn(err);
++				});
++			});
++		});
++		for (const entry of ctx.loader.entries()) this.dirty.add(entry.options.name);
++		this.composed = this.compose();
++		const failures = [];
++		this.flush((err) => failures.push(err));
++		if (failures.length > 0) throw new ClientPackageCompositionError(failures);
++		const registerWebCarrier = (webCtx) => {
++			webCtx.effect(() => webCtx.webServer.register({
++				kind: "prefix",
++				path: PLUGIN_ROUTE,
++				resource: (request) => this.fetchBundle(request)
++			}), "client-modules: bundle route");
++		};
++		ctx.inject(["webServer"], registerWebCarrier);
++		ctx.on("webserver/index-inject", (table) => {
++			table.push(...bootInjections(this.composed));
++		});
++	}
++	/**
++	* Current composed entry graph (stable object between changes).
++	* @returns the graph served as `window.__DSH_BOOT__`.
++	*/
++	graph() {
++		return this.composed;
++	}
++	/**
++	* Absolute path of an entry's client bundle.
++	* @param id - entry id (package name).
++	* @returns the path, or undefined for an unknown id.
++	*/
++	clientPath(id) {
++		return this.table.get(id)?.meta.clientPath;
++	}
++	/**
++	* Serve an advertised revisioned bundle, source map, chunk, or package asset
++	* without a Web server. Unknown URLs return 404, unsupported methods return
++	* 405, and `HEAD` returns the same immutable headers without materializing a
++	* body. Each bundle body is built once on its first `GET`; script
++	* construction never reads maps. A package asset is read on every request
++	* and answers 304 without a body when `If-None-Match` equals its entity tag;
++	* its body holds the file open until the caller consumes or cancels it. A
++	* bundle, map, or chunk body is the held buffer itself, not a copy, so a
++	* caller must not modify its bytes.
++	* @param request - shell-carrier request for a `/plugins` resource.
++	* @returns the exact response also exposed by the optional Web route.
++	*/
++	async fetchBundle(request) {
++		const resource = await this.bundleResource(request.method, request.url, request.headers.get("if-none-match") ?? void 0);
++		const body = resource.body === void 0 ? null : resource.body instanceof Readable ? transforStreamBody(resource.body) : heldBody(resource.body);
++		return new Response(body, {
++			status: resource.status,
++			...resource.headers === void 0 ? {} : { headers: resource.headers }
++		});
++	}
++	/**
++	* Filesystem baseline captured before an entry's current bytes were read.
++	* HMR compares it with the live files when installing a watch, so a write
++	* between startup composition and watch installation cannot disappear into
++	* the watcher's initial state.
++	* @param id - entry id (package name).
++	* @returns the path and baseline, or undefined for an unknown id.
++	*/
++	artifactBaseline(id) {
++		const baseline = this.table.get(id)?.baseline;
++		return baseline === void 0 ? void 0 : { ...baseline };
++	}
++	/**
++	* Publish one completed bundle generation (the HMR watch's registration
++	* hook; an entry restart publishes through reconciliation instead).
++	* Unchanged mtime, ctime and size preserve the graph without reading the bundle.
++	* @param id - entry id (package name).
++	* @returns the current artifact rev, or undefined for an unknown id.
++	*/
++	rebuilt(id) {
++		const record = this.table.get(id);
++		if (record === void 0) return void 0;
++		const baseline = this.captureArtifactBaseline(record.meta.clientPath);
++		const rev = artifactRevision(baseline);
++		if (rev === record.entry.rev) return rev;
++		const bundle = readFileSync(record.meta.clientPath);
++		record.baseline = baseline;
++		record.entry = graphRow(id, rev, record.meta);
++		record.bundle = bundle;
++		this.composed = this.compose();
++		for (const notify of this.rebuildListeners) try {
++			notify(id, rev);
++		} catch (error) {
++			this.ctx.logger.error(error);
++		}
++		this.notifyGraphChanged();
++		return rev;
++	}
++	/**
++	* Subscribe to bundle rebuilds; fires when {@link rebuilt} changes a rev. A rev an
++	* entry restart publishes reaches only {@link onGraphChanged} listeners.
++	* @param listener - receives the entry id and its new bundle rev.
++	* @returns the unsubscriber.
++	*/
++	onRebuilt(listener) {
++		this.rebuildListeners.add(listener);
++		return () => {
++			this.rebuildListeners.delete(listener);
++		};
++	}
++	/**
++	* Fires after any flush that recomposed the graph (row added/removed, or a
++	* rebuilt rev change). Pull model: listeners re-read {@link graph}.
++	* @param listener - notified with no payload.
++	* @returns the unsubscriber.
++	*/
++	onGraphChanged(listener) {
++		this.graphListeners.add(listener);
++		return () => {
++			this.graphListeners.delete(listener);
++		};
++	}
++	compose() {
++		const entries = orderByModuleGraph([...this.table.values()].map((record) => record.entry));
++		const bootstrap = PARSER_PRELOAD_IDS.map((id) => this.table.get(id)).filter((record) => record !== void 0);
++		const bootstrapIds = new Set(bootstrap.map((record) => record.entry.id));
++		const application = entries.filter((entry) => !bootstrapIds.has(entry.id)).map((entry) => this.table.get(entry.id)).filter((record) => record !== void 0);
++		const artifacts = [];
++		for (const records of partitionComboRecords(bootstrap)) artifacts.push(buildBatch("bootstrap", records, this.readSourceMap));
++		for (const records of partitionComboRecords(application)) artifacts.push(buildBatch("application", records, this.readSourceMap));
++		const batchResponses = /* @__PURE__ */ new Map();
++		for (const artifact of artifacts) {
++			batchResponses.set(artifact.url, this.responses.get(artifact.url) ?? {
++				body: artifact.scriptBody,
++				contentType: "text/javascript; charset=utf-8"
++			});
++			batchResponses.set(artifact.sourceMapUrl, this.responses.get(artifact.sourceMapUrl) ?? {
++				body: artifact.sourceMapBody,
++				contentType: "application/json; charset=utf-8"
++			});
++		}
++		const responses = new Map(batchResponses);
++		for (const record of this.table.values()) {
++			const artifact = recordCombo(record, this.readSourceMap);
++			responses.set(artifact.url, responses.get(artifact.url) ?? this.responses.get(artifact.url) ?? {
++				body: artifact.scriptBody,
++				contentType: "text/javascript; charset=utf-8"
++			});
++			responses.set(artifact.sourceMapUrl, responses.get(artifact.sourceMapUrl) ?? this.responses.get(artifact.sourceMapUrl) ?? {
++				body: artifact.sourceMapBody,
++				contentType: "application/json; charset=utf-8"
++			});
++		}
++		for (const [resourceUrl, response] of this.responses) if (this.chunkRequest(new URL(resourceUrl, "http://x")) !== void 0) responses.set(resourceUrl, response);
++		this.previousBatchResponses = this.batchResponses;
++		this.batchResponses = batchResponses;
++		this.responses = responses;
++		const batches = artifacts.map((artifact) => artifact.descriptor);
++		return {
++			rev: shortHash(JSON.stringify({
++				entries,
++				batches
++			})),
++			release: this.release,
++			entries,
++			batches
++		};
++	}
++	notifyGraphChanged() {
++		for (const listener of this.graphListeners) try {
++			listener();
++		} catch (error) {
++			this.ctx.logger.error(error);
++		}
++	}
++	resolveMeta(loaderName, baseUrl) {
++		const located = this.locatePkgJson(loaderName, baseUrl);
++		if (located === void 0) return null;
++		const { packageName, path: pkgPath } = located;
++		const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
++		const dsh = pkg.dsh;
++		const decl = parseDshClient(packageName, dsh !== null && typeof dsh === "object" ? dsh.client : void 0);
++		if (decl === void 0 || decl.platform !== "web") return null;
++		const clientRel = clientExportOf(packageName, pkg.exports);
++		if (clientRel === void 0) throw new Error(`client-modules: ${packageName} declares dsh.client but exports no "./client" bundle`);
++		return {
++			packageName,
++			meta: {
++				clientPath: join(dirname(pkgPath), clientRel),
++				manifestPath: pkgPath,
++				...decl.inject !== void 0 ? { inject: decl.inject } : {},
++				external: decl.external ?? [],
++				immediately: decl.immediately === true
++			}
++		};
++	}
++	/**
++	* Locate the manifest of the package the Loader mounts for a row. The row's
++	* module location is authoritative: the specifier resolves through the same
++	* Loader resolution that imported the row's host half — including any
++	* active ESM hooks — and the nearest ancestor manifest declaring the name
++	* owns the module. Tree-anchored `require` resolution remains only for
++	* runtimes without Node internals.
++	* @param loaderName - module specifier of the loader row.
++	* @param baseUrl - resolution base of the tree that owns the row.
++	* @returns the manifest path, or `undefined` when the name resolves to no package root.
++	*/
++	locatePkgJson(loaderName, baseUrl) {
++		if (loaderName.startsWith("cordis:")) return void 0;
++		const pathLike = loaderName.startsWith(".") || loaderName.startsWith("file:") || isAbsolute(loaderName);
++		const expectedPackageName = pathLike ? void 0 : exactPackageSpecifier(loaderName);
++		if (!pathLike && expectedPackageName === void 0) return void 0;
++		const internal = this.ctx.loader.internal;
++		if (internal === void 0 || typeof Reflect.get(internal, "resolveSync") !== "function") {
++			if (expectedPackageName === void 0) {
++				const moduleUrl = loaderName.startsWith("file:") ? loaderName : isAbsolute(loaderName) ? pathToFileURL(loaderName).href : new URL(loaderName, baseUrl).href;
++				return this.nearestPackage(moduleUrl);
++			}
++			try {
++				return {
++					path: createRequire(baseUrl).resolve(`${expectedPackageName}/package.json`),
++					packageName: expectedPackageName
++				};
++			} catch {
++				return;
++			}
++		}
++		let moduleUrl;
++		try {
++			moduleUrl = internal.version === "v2" ? internal.resolveSync(baseUrl, {
++				specifier: loaderName,
++				attributes: {}
++			}).url : internal.resolveSync(loaderName, baseUrl, {}).url;
++		} catch {
++			if (expectedPackageName === void 0) return;
++			try {
++				return {
++					path: createRequire(baseUrl).resolve(`${expectedPackageName}/package.json`),
++					packageName: expectedPackageName
++				};
++			} catch {
++				return;
++			}
++		}
++		return this.nearestPackage(moduleUrl, expectedPackageName);
++	}
++	nearestPackage(moduleUrl, expectedPackageName) {
++		if (!moduleUrl.startsWith("file:")) return void 0;
++		let dir = dirname(fileURLToPath(moduleUrl));
++		while (true) {
++			const candidate = join(dir, "package.json");
++			if (existsSync(candidate)) try {
++				const name = JSON.parse(readFileSync(candidate, "utf8")).name;
++				if (typeof name === "string" && (expectedPackageName === void 0 || name === expectedPackageName)) return {
++					path: candidate,
++					packageName: name
++				};
++			} catch {}
++			const parent = dirname(dir);
++			if (parent === dir) break;
++			dir = parent;
++		}
++	}
++	sourceKey(loaderName, baseUrl) {
++		return `${baseUrl}\0${loaderName}`;
++	}
++	/** Capture the bundle stats before reading its bytes. */
++	captureArtifactBaseline(clientPath) {
++		const bundle = statSync(clientPath);
++		return {
++			path: clientPath,
++			mtimeMs: bundle.mtimeMs,
++			ctimeMs: bundle.ctimeMs,
++			size: bundle.size
++		};
++	}
++	/**
++	* Run one filesystem read of a declared client bundle.
++	* @param pkgName - package that declares the client bundle.
++	* @param clientPath - absolute path of the built client artifact.
++	* @param read - the stat or read of `clientPath`.
++	* @returns the read's result.
++	* @throws {MissingClientBundleError} when the read fails with `ENOENT`; other filesystem errors are rethrown unchanged.
++	*/
++	readClientBundle(pkgName, clientPath, read) {
++		try {
++			return read();
++		} catch (error) {
++			if (error.code !== "ENOENT") throw error;
++			throw new MissingClientBundleError(pkgName, clientPath, error);
++		}
++	}
++	/** Treat a missing, torn, or malformed development map as an identity section. */
++	readSourceMap = (clientPath) => {
++		try {
++			return readSourceMap(clientPath);
++		} catch (error) {
++			this.ctx.logger.warn(error);
++			return;
++		}
++	};
++	/**
++	* Reconcile one entry name against its sources at flush start.
++	* @param entryName - Loader entry name being reconciled.
++	* @param entries - same-name entries collected at flush start.
++	* @param onError - receives package reconciliation failures.
++	* @returns whether the table changed.
++	*/
++	processOne(entryName, entries, onError) {
++		const nextSources = /* @__PURE__ */ new Map();
++		for (const entry of entries) {
++			if (entry.fiber === void 0 || entry.disabled) continue;
++			const source = this.resolveSource(entry);
++			if (source !== void 0) nextSources.set(source.sourceKey, source);
++		}
++		const affectedPackages = /* @__PURE__ */ new Set();
++		for (const [sourceKey, source] of this.sources) {
++			if (source.loaderName !== entryName) continue;
++			affectedPackages.add(source.packageName);
++			if (!nextSources.has(sourceKey)) this.sources.delete(sourceKey);
++		}
++		for (const [sourceKey, source] of nextSources) {
++			affectedPackages.add(source.packageName);
++			this.sources.set(sourceKey, source);
++		}
++		let changed = false;
++		for (const packageName of affectedPackages) try {
++			if (this.reconcilePackage(packageName)) changed = true;
++		} catch (error) {
++			onError(error instanceof Error ? error : new Error(String(error)));
++		}
++		return changed;
++	}
++	resolveSource(entry) {
++		const loaderName = entry.options.name;
++		const baseUrl = entry.parent.tree.ctx.baseUrl;
++		if (baseUrl === void 0) throw new Error(`client-modules: loader entry ${loaderName} has no resolution base URL`);
++		const resolved = this.resolveMeta(loaderName, baseUrl);
++		if (resolved === null) return void 0;
++		return {
++			...resolved,
++			loaderName,
++			baseUrl,
++			sourceKey: this.sourceKey(loaderName, baseUrl)
++		};
++	}
++	reconcilePackage(packageName) {
++		const sources = [];
++		for (const source of this.sources.values()) if (source.packageName === packageName) sources.push(source);
++		if (sources.length > 1) {
++			const locations = sources.map((source) => `${JSON.stringify(source.loaderName)} from ${source.baseUrl}`).join(", ");
++			throw new Error(`client-modules: package ${packageName} resolves from multiple active Loader sources: ${locations}; remove one entry`);
++		}
++		const source = sources[0];
++		if (source === void 0) return this.table.delete(packageName);
++		const { clientPath } = source.meta;
++		const baseline = this.readClientBundle(packageName, clientPath, () => this.captureArtifactBaseline(clientPath));
++		const entry = graphRow(packageName, artifactRevision(baseline), source.meta);
++		const current = this.table.get(packageName);
++		if (current?.sourceKey === source.sourceKey && isDeepStrictEqual(current.meta, source.meta) && isDeepStrictEqual(current.entry, entry)) return false;
++		this.table.set(packageName, {
++			entry,
++			loaderName: source.loaderName,
++			sourceKey: source.sourceKey,
++			meta: source.meta,
++			bundle: this.readClientBundle(packageName, clientPath, () => readFileSync(clientPath)),
++			baseline
++		});
++		return true;
++	}
++	flush(onError) {
++		if (this.dirty.size === 0) return;
++		const entriesByName = /* @__PURE__ */ new Map();
++		try {
++			for (const entry of this.ctx.loader.entries()) {
++				const name = entry.options.name;
++				const entries = entriesByName.get(name);
++				if (entries) entries.push(entry);
++				else entriesByName.set(name, [entry]);
++			}
++		} catch (error) {
++			this.dirty.clear();
++			onError(error instanceof Error ? error : new Error(String(error)));
++			return;
++		}
++		let changed = false;
++		for (const entryName of [...this.dirty]) {
++			this.dirty.delete(entryName);
++			try {
++				if (this.processOne(entryName, entriesByName.get(entryName) ?? [], onError)) changed = true;
++			} catch (error) {
++				onError(error instanceof Error ? error : new Error(String(error)));
++			}
++		}
++		if (!changed) return;
++		let composed;
++		try {
++			composed = this.compose();
++		} catch (error) {
++			onError(error);
++			return;
++		}
++		this.composed = composed;
++		this.notifyGraphChanged();
++	}
++	/** Match an exact current-revision package-local chunk URL without reading its file. */
++	chunkRequest(requestUrl) {
++		const resourceUrl = `${requestUrl.pathname}${requestUrl.search}`;
++		for (const record of this.table.values()) {
++			const prefix = `/plugins/${record.entry.id}/`;
++			if (!requestUrl.pathname.startsWith(prefix)) continue;
++			const requested = requestUrl.pathname.slice(prefix.length);
++			const sourceMap = requested.endsWith(".map");
++			const fileName = sourceMap ? requested.slice(0, -4) : requested;
++			if (!CLIENT_CHUNK.test(fileName) || fileName === "client.node.js" || fileName.startsWith("client.node.")) return void 0;
++			if (resourceUrl !== chunkUrl(record.entry.id, fileName, record.entry.rev, sourceMap)) return void 0;
++			return {
++				record,
++				fileName,
++				sourceMap,
++				resourceUrl
++			};
++		}
++	}
++	/** Build a package-local chunk response only when its URL is requested. */
++	chunkResponse(requestUrl) {
++		const request = this.chunkRequest(requestUrl);
++		if (request === void 0) return void 0;
++		const { record, fileName, sourceMap, resourceUrl } = request;
++		const clientPath = join(dirname(record.meta.clientPath), fileName);
++		if (!existsSync(clientPath)) return void 0;
++		const sourceMapUrl = chunkMapReference(fileName, record.entry.rev);
++		const resource = async () => ({
++			id: record.entry.id,
++			rev: record.entry.rev,
++			clientPath,
++			fileName,
++			bundle: await readFile(clientPath)
++		});
++		const response = sourceMap ? {
++			body: lazyBody(async () => buildComboSourceMap([await resource()], this.readSourceMap, fileName)),
++			contentType: "application/json; charset=utf-8"
++		} : {
++			body: lazyBody(async () => buildComboScript([await resource()], sourceMapUrl)),
++			contentType: "text/javascript; charset=utf-8"
++		};
++		this.responses.set(resourceUrl, response);
++		return response;
++	}
++	/**
++	* Answer one package-asset request. Node's `require.resolve` applies the
++	* package's `./assets/*` export as a self-reference, so unexported,
++	* `.`/`..`, missing, and directory paths answer 404. The build writes each
++	* asset's content revision into its file name, so a served path names one
++	* content: the body streams from disk on every request, and the path is the
++	* entity tag.
++	* @param method - request method.
++	* @param record - the active row of the addressed package, or undefined when it is not active.
++	* @param assetPath - percent-encoded path below the package's `assets/` route segment.
++	* @param ifNoneMatch - request `If-None-Match` field.
++	* @returns the route answer.
++	*/
++	assetResponse(method, record, assetPath, ifNoneMatch) {
++		if (record === void 0 || assetPath === "") return { status: 404 };
++		let file;
++		try {
++			file = createRequire(record.meta.manifestPath).resolve(`${record.entry.id}/${PACKAGE_ASSET_SEGMENT}/${decodeURIComponent(assetPath)}`);
++		} catch {
++			return { status: 404 };
++		}
++		const mediaType = packageAssetMediaType(file);
++		if (mediaType === void 0) return { status: 404 };
++		const headers = {
++			"content-type": mediaType,
++			"cache-control": IMMUTABLE_CACHE,
++			etag: `"${assetPath}"`,
++			"x-content-type-options": "nosniff",
++			...mediaType === "image/svg+xml" ? { "content-security-policy": "script-src 'none'" } : {}
++		};
++		if (ifNoneMatch === headers.etag) return {
++			status: 304,
++			headers
++		};
++		return {
++			status: 200,
++			headers,
++			...method === "HEAD" ? {} : { body: createReadStream(file) }
++		};
++	}
++	/**
++	* Answer one `/plugins` request. A `/plugins/<package>/assets/` path is
++	* answered by the package-asset route alone; any other path is an advertised
++	* combo or its map, a prior startup generation, or a current-revision
++	* package-local chunk, in that order, and otherwise 404.
++	*/
++	async bundleResource(method, url, ifNoneMatch) {
++		if (method !== "GET" && method !== "HEAD") return { status: 405 };
++		const requestUrl = new URL(url, "http://x");
++		const asset = PACKAGE_ASSET_PATH.exec(requestUrl.pathname);
++		if (asset !== null) {
++			const [, packageName = "", assetPath = ""] = asset;
++			return this.assetResponse(method, this.table.get(packageName), assetPath, ifNoneMatch);
++		}
++		const resourceUrl = `${requestUrl.pathname}${requestUrl.search}`;
++		const response = this.responses.get(resourceUrl) ?? this.previousBatchResponses.get(resourceUrl) ?? this.chunkResponse(requestUrl);
++		if (response !== void 0) return {
++			status: 200,
++			headers: {
++				"content-type": response.contentType,
++				"cache-control": IMMUTABLE_CACHE
++			},
++			...method === "HEAD" ? {} : { body: await response.body() }
++		};
++		return { status: 404 };
++	}
++};
++//#endregion
++export { ClientModuleRegistry, ClientModuleRegistry as default, bootInjections, orderByModuleGraph, stripClientSuffix };

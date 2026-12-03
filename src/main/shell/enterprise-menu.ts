@@ -9,6 +9,8 @@ export interface DesktopMenuItem {
   role?: string
   enabled?: boolean
   accelerator?: string
+  visible?: boolean
+  acceleratorWorksWhenHidden?: boolean
   submenu?: DesktopMenuItem[]
   click?: () => void
 }
@@ -21,8 +23,8 @@ export function updateMenuLabel(locale: string): string {
   return desktopMenuMessages(locale).update
 }
 
-export function aboutMenuLabel(locale: string): string {
-  return desktopMenuMessages(locale).about
+export function aboutMenuLabel(locale: string, appName: string): string {
+  return desktopMenuMessages(locale).about.replace('{app}', () => appName)
 }
 
 export function safeModeMenuLabel(locale: string): string {
@@ -40,8 +42,8 @@ export function shortcutFileMenuLabels(locale: string): { fileMenu: string, clos
 
 /** Role actions remain native; their labels follow the Desktop language. */
 export function standardMenuLabels(locale: string) {
-  const { edit, undo, redo, cut, copy, paste, selectAll, window, minimize, close } = desktopMenuMessages(locale)
-  return { edit, undo, redo, cut, copy, paste, selectAll, window, minimize, close }
+  const { edit, undo, redo, cut, copy, paste, pasteAndMatchStyle, selectAll, window, minimize, close } = desktopMenuMessages(locale)
+  return { edit, undo, redo, cut, copy, paste, pasteAndMatchStyle, selectAll, window, minimize, close }
 }
 
 /**
@@ -135,7 +137,7 @@ export function buildDarwinDesktopMenu(options: {
     {
       label: options.appName,
       submenu: [
-        { label: aboutMenuLabel(options.locale), click: options.showAbout },
+        { label: aboutMenuLabel(options.locale, options.appName), click: options.showAbout },
         { label: updateMenuLabel(options.locale), accelerator: 'CmdOrCtrl+U', click: options.checkForUpdates },
         ...(options.restart === undefined
           ? []
@@ -169,6 +171,10 @@ export function buildDarwinDesktopMenu(options: {
         { role: 'cut', label: standard.cut },
         { role: 'copy', label: standard.copy },
         { role: 'paste', label: standard.paste },
+        // Electron 44's default Edit menu binds Paste and Match Style to the wrong chord (#7782).
+        // The role label stays English unless overridden, so it follows the Desktop language too.
+        { role: 'pasteAndMatchStyle', label: standard.pasteAndMatchStyle, accelerator: 'Shift+Command+V' },
+        { role: 'pasteAndMatchStyle', label: standard.pasteAndMatchStyle, accelerator: 'Option+Shift+Command+V', visible: false, acceleratorWorksWhenHidden: true },
         { role: 'selectAll', label: standard.selectAll }
       ]
     },

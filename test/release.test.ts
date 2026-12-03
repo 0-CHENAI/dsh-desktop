@@ -13,7 +13,7 @@ const releaseAssets = [
 ]
 
 /** The exact Harness build every `@deepseek-ai/dsh-*` production dep is pinned to. */
-const HARNESS_VERSION = '0.2.2-rc.1'
+const HARNESS_VERSION = '0.2.2-rc.5'
 
 describe('GitHub release contract', () => {
   it('keeps the package and lockfile versions aligned', async () => {
@@ -200,11 +200,14 @@ describe('GitHub release contract', () => {
       'build/harness-node-entry.mjs',
       'build/host-module-fallback.mjs',
       'build/windows-hidden-console.mjs',
-      'build/windows-child-process-hide.mjs',
-      'build/windows-hide-console-import.mjs'
+      'build/windows-child-process-hide.mjs'
     ]) {
       expect(packageJson.build.extraResources).not.toContainEqual(expect.objectContaining({ from: removed }))
     }
+    expect(packageJson.build.extraResources).toContainEqual({
+      from: 'build/windows-hide-console-import.mjs',
+      to: 'windows-hide-console-import.mjs'
+    })
     expect(packageJson.build.extraResources).toContainEqual({
       from: 'build/packaged-pnpm-invocation.mjs',
       to: 'packaged-pnpm-invocation.mjs'
@@ -354,9 +357,8 @@ describe('GitHub release contract', () => {
     expect(developmentConfig).toContain(
       "artifactName: 'dsh-desktop-dev-windows-${arch}-setup.${ext}'"
     )
-    expect(main).toContain("join(app.getPath('appData'), environment.profile)")
-    expect(main).toContain("app.setPath('userData', devDir)")
-    expect(main).toContain("app.setPath('userData', join(app.getPath('appData'), 'dsh-desktop'))")
+    expect(main).toContain('configureDesktopIdentity()')
+    expect(main).toContain("app.setPath('userData', identity.userData)")
     expect(main).toContain('startUpdateManager({')
     expect(main).not.toContain('if (!developmentBuild) {\n    startUpdateManager')
     expect(targetVerifier).toContain('electronExecutable(process.cwd())')
@@ -550,7 +552,11 @@ describe('rollback catalog publication', () => {
     )
     expect(yml).toContain('releases/archive/')
     expect(yml).toContain('from append_version_index import append_version_index')
-    expect(yml).toContain('append_version_index(api, repo_id, token, version)')
+    // Products may wrap the publisher; retain the archive-before-index contract.
+    const archive = yml.indexOf('path_in_repo=f"releases/archive/{version}"')
+    const publishIndex = yml.indexOf('append_version_index(api, repo_id, token, version)')
+    expect(archive).toBeGreaterThanOrEqual(0)
+    expect(publishIndex).toBeGreaterThan(archive)
   })
 })
 

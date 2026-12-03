@@ -10,21 +10,15 @@ export function region(source: string, name: string) {
 }
 
 export function chatRuntime(extra = {}) {
-  const source = readFileSync(chatFile, 'utf8')
-  const code = ['lib/types/client/conversation-nodes/event-projection.js',
-    'lib/types/client/conversation-nodes/assistant.js'].map(name => region(source, name)).join('\n')
-  return runInNewContext(`${code}; ({initialState, updateChunk, settleMessage, resetForRetry, projectAssistant,
-    assistantDefinition, ...(typeof AssistantHandoffProjector === 'undefined' ? {} : {AssistantHandoffProjector})})`, {
-    console, CHAT_SYNTHETIC_SEQ_OFFSETS: { interruptedAssistant: -0.9 }, ...extra
-  })
+  return fullChatRuntime(extra)
 }
 
 /** Load the complete shipped module; only host services are substituted. */
 export function fullChatRuntime(extra = {}) {
   const require = createRequire(import.meta.url)
   let result: any
-  const source = readFileSync(chatFile, 'utf8').replace('exports.EMPTY_CHAT_SNAPSHOT =',
-    'exports.__test = {ChatSnapshotBuilder, assistantDefinition, initialState, updateChunk, settleMessage, resetForRetry, projectAssistant, derivePresentation, AssistantHandoffView, AssistantNodeView, ChatNodeSeat}; exports.EMPTY_CHAT_SNAPSHOT =')
+  const source = readFileSync(chatFile, 'utf8').replace(/exports\.EMPTY_CHAT_SNAPSHOT\s*=/,
+    'exports.__test = {ChatSnapshotBuilder, AssistantHandoffProjector, assistantDefinition, initialState, updateChunk, settleMessage, resetForRetry, projectAssistant, derivePresentation, AssistantHandoffView, AssistantNodeView, ChatNodeSeat}; exports.EMPTY_CHAT_SNAPSHOT =')
   runInNewContext(source, {
     console, setTimeout, clearTimeout, AbortController,
     window: { __ModuleLoader__: { load(module: any) {

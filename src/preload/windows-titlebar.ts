@@ -6,6 +6,15 @@ const LAYOUT_STYLE_ID = 'dsh-desktop-windows-titlebar-layout-style'
 const DRAG_REGION_ID = 'dsh-desktop-windows-drag-region'
 const MODAL_OPEN_ATTRIBUTE = 'data-dsh-modal-open'
 
+/** Controls inside a real drag row, plus an explicit opt-out. A page-wide rule
+ * lets scrolled-away buttons keep a no-drag box over the 40px caption, because
+ * Chromium does not clip app-regions to a scrollport. */
+const CAPTION_CONTROL_SELECTOR = 'button, a, input, select, textarea, [role="button"], [role="tab"], [role="menuitem"], [role="switch"]'
+export const WINDOWS_CAPTION_NO_DRAG_SELECTOR = [
+  `body.dsh-desktop-windows-titlebar-layout :is([data-window-drag], [data-window-drag-controls]) :is(${CAPTION_CONTROL_SELECTOR})`,
+  'body.dsh-desktop-windows-titlebar-layout [data-dsh-no-drag]'
+].join(', ')
+
 interface TitlebarLayoutMountOptions {
   document: Document
   ipcRenderer: Pick<IpcRenderer, 'invoke'>
@@ -113,16 +122,23 @@ function installLayout(document: Document): void {
     body.dsh-desktop-windows-titlebar-layout [data-dsh-windows-menu] { --dsh-windows-menu-start: 48px; }
     body.dsh-desktop-windows-titlebar-layout:has([data-dsh-sidebar-wide="false"]) [data-dsh-windows-menu] { --dsh-windows-menu-start: 84px; }
     body.dsh-desktop-windows-titlebar-layout header[data-window-drag] { padding-top: 14px !important; }
-    body.dsh-desktop-windows-titlebar-layout button,
-    body.dsh-desktop-windows-titlebar-layout a,
-    body.dsh-desktop-windows-titlebar-layout input,
-    body.dsh-desktop-windows-titlebar-layout [role="button"] { -webkit-app-region: no-drag !important; }
     body.dsh-desktop-windows-titlebar-layout[data-dsh-standalone-titlebar] { padding-top: var(--dsh-windows-titlebar-height); }
     body.dsh-desktop-windows-titlebar-layout[data-dsh-standalone-titlebar] > .shell { height:100%; min-height:0; }
-    html[${MODAL_OPEN_ATTRIBUTE}] body.dsh-desktop-windows-titlebar-layout::before { -webkit-app-region:no-drag !important; }
+    /* A drag region wins over a dialog's buttons in the caption row, so both
+       Harness's caption strip and Desktop's own give way while one is open. */
+    html[${MODAL_OPEN_ATTRIBUTE}] body.dsh-desktop-windows-titlebar-layout::before,
+    html[${MODAL_OPEN_ATTRIBUTE}] :has(> [data-shell-overlay])::before {
+      -webkit-app-region: no-drag !important;
+    }
+    html[${MODAL_OPEN_ATTRIBUTE}] #${DRAG_REGION_ID} { display: none !important; }
     html[data-fullscreen] [data-dsh-windows-menu] { display:none !important; }
+    ${WINDOWS_CAPTION_NO_DRAG_SELECTOR},
+    body.dsh-desktop-windows-titlebar-layout [data-dsh-sidebar-toggle],
+    body.dsh-desktop-windows-titlebar-layout [data-dsh-sidebar-new-session],
+    body.dsh-desktop-windows-titlebar-layout [data-dsh-windows-menu] button {
+      -webkit-app-region: no-drag !important;
+    }
     #${DRAG_REGION_ID} { position:fixed; top:0; left:0; right:0; height:var(--dsh-windows-titlebar-height); z-index:1000; -webkit-app-region:drag; }
-    html[${MODAL_OPEN_ATTRIBUTE}] #${DRAG_REGION_ID} { display:none; }
   `
   document.head.appendChild(style)
 }
