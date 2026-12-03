@@ -230,6 +230,27 @@ describe('enforceWindowsChildProcessHide', () => {
         ['tool.exe', ['--flag'], { windowsHide: true }],
         ['tool.exe', ['--flag'], { cwd: 'work', windowsHide: false }]
       ])
+
+      const nullArgCalls: Record<string, unknown[][]> = { spawn: [], spawnSync: [], execFileSync: [], fork: [] }
+      const nullArgCp = {
+        ...fakeCp,
+        spawn: vi.fn((...a: unknown[]) => { nullArgCalls.spawn!.push(a); return {} }),
+        spawnSync: vi.fn((...a: unknown[]) => { nullArgCalls.spawnSync!.push(a); return {} }),
+        execFileSync: vi.fn((...a: unknown[]) => { nullArgCalls.execFileSync!.push(a); return '' }),
+        fork: vi.fn((...a: unknown[]) => { nullArgCalls.fork!.push(a); return {} })
+      } as any
+      enforceWindowsChildProcessHide(nullArgCp, () => {})
+
+      nullArgCp.spawn('tool.exe', undefined, { cwd: 'work' })
+      nullArgCp.spawnSync('tool.exe', undefined, { encoding: 'utf8' })
+      nullArgCp.execFileSync('tool.exe', undefined, { encoding: 'utf8' })
+      nullArgCp.fork('worker.js', undefined, { silent: true })
+      expect(nullArgCalls).toEqual({
+        spawn: [['tool.exe', [], { cwd: 'work', windowsHide: true }]],
+        spawnSync: [['tool.exe', [], { encoding: 'utf8', windowsHide: true }]],
+        execFileSync: [['tool.exe', [], { encoding: 'utf8', windowsHide: true }]],
+        fork: [['worker.js', [], { silent: true, windowsHide: true }]]
+      })
     } finally {
       Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true })
     }

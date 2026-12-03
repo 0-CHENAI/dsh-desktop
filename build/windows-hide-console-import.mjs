@@ -51,14 +51,20 @@ export function enforceWindowsChildProcessHide(cp = childProcess, sync = syncBui
     if (Array.isArray(args)) {
       return originalSpawn.call(this, command, args, applyWindowsHide(options))
     }
-    return originalSpawn.call(this, command, applyWindowsHide(args))
+    if (args == null) {
+      return originalSpawn.call(this, command, [], applyWindowsHide(options))
+    }
+    return originalSpawn.call(this, command, [], applyWindowsHide(args))
   }
 
   cp.spawnSync = function patchedSpawnSync(command, args, options) {
     if (Array.isArray(args)) {
       return originalSpawnSync.call(this, command, args, applyWindowsHide(options))
     }
-    return originalSpawnSync.call(this, command, applyWindowsHide(args))
+    if (args == null) {
+      return originalSpawnSync.call(this, command, [], applyWindowsHide(options))
+    }
+    return originalSpawnSync.call(this, command, [], applyWindowsHide(args))
   }
 
   cp.exec = function patchedExec(command, options, callback) {
@@ -119,17 +125,23 @@ export function enforceWindowsChildProcessHide(cp = childProcess, sync = syncBui
   }
 
   cp.execFileSync = function patchedExecFileSync(file, args, options) {
-    if (args && !Array.isArray(args)) {
-      return originalExecFileSync.call(this, file, applyWindowsHide(args))
+    if (Array.isArray(args)) {
+      return originalExecFileSync.call(this, file, args, applyWindowsHide(options))
     }
-    return originalExecFileSync.call(this, file, args, applyWindowsHide(options))
+    if (args == null) {
+      return originalExecFileSync.call(this, file, [], applyWindowsHide(options))
+    }
+    return originalExecFileSync.call(this, file, [], applyWindowsHide(args))
   }
 
   cp.fork = function patchedFork(modulePath, args, options) {
     if (Array.isArray(args)) {
       return originalFork.call(this, modulePath, args, applyWindowsHide(options))
     }
-    return originalFork.call(this, modulePath, applyWindowsHide(args))
+    if (args == null) {
+      return originalFork.call(this, modulePath, [], applyWindowsHide(options))
+    }
+    return originalFork.call(this, modulePath, [], applyWindowsHide(args))
   }
 
   if (typeof sync === 'function') {
