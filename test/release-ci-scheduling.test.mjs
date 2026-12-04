@@ -6,7 +6,7 @@ import { resolveVitestConfig, WINDOWS_COMPLETE_EXCLUDES, WINDOWS_SERIAL_SUITES }
 
 const release = parse(readFileSync('.github/workflows/release.yml', 'utf8'))
 const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8'))
-const nativeJobs = ['macos-apple-silicon', 'windows-x64']
+const nativeJobs = ['windows-x64']
 function enabled(expression, target, event = 'workflow_dispatch', ref = 'refs/heads/test') {
   return runInNewContext(expression, {
     github: { event_name: event, ref }, inputs: { target, prerelease_tag: '' },
@@ -17,19 +17,19 @@ function enabled(expression, target, event = 'workflow_dispatch', ref = 'refs/he
 describe('fork release CI after the v0.14 migration', () => {
   it('preserves the existing dispatch and release identity instead of importing parent signing inputs', () => {
     expect(Object.keys(release.on.workflow_dispatch.inputs)).toEqual(['target', 'prerelease_tag', 'version'])
-    expect(release.on.workflow_dispatch.inputs.target.default).toBe('all')
+    expect(release.on.workflow_dispatch.inputs.target.default).toBe('windows')
+    expect(release.on.workflow_dispatch.inputs.target.options).toEqual(['windows'])
+    expect(release.jobs['macos-apple-silicon']).toBeUndefined()
     expect(release.on.pull_request.branches).toEqual(['main'])
     expect(release.concurrency['cancel-in-progress']).toBe("${{ github.event_name == 'pull_request' }}")
     expect(readFileSync('.github/workflows/release.yml', 'utf8')).not.toContain('DESKTOP_CSC_LINK')
   })
 
-  it.each(['all', 'macos', 'windows'])('schedules the requested native build for %s', target => {
-    expect(enabled(release.jobs['macos-apple-silicon'].if, target)).toBe(target !== 'windows')
-    expect(enabled(release.jobs['windows-x64'].if, target)).toBe(target !== 'macos')
-    for (const name of nativeJobs) {
-      expect(enabled(release.jobs[name].if, target, 'pull_request')).toBe(true)
-      expect(enabled(release.jobs[name].if, target, 'push', 'refs/tags/v1.0.0')).toBe(true)
-    }
+  it('schedules the Windows x64 build for dispatch, PR, main push, and release tags', () => {
+    expect(enabled(release.jobs['windows-x64'].if, 'windows')).toBe(true)
+    expect(enabled(release.jobs['windows-x64'].if, 'windows', 'pull_request')).toBe(true)
+    expect(enabled(release.jobs['windows-x64'].if, 'windows', 'push', 'refs/heads/main')).toBe(true)
+    expect(enabled(release.jobs['windows-x64'].if, 'windows', 'push', 'refs/tags/v1.0.0')).toBe(true)
   })
 
   it('retains complete tests, type checks and native client acceptance before packaging', () => {
@@ -47,12 +47,12 @@ describe('fork release CI after the v0.14 migration', () => {
     }
   })
 
-  it('keeps publication downstream of the successful native builds and Windows signing', () => {
+  it('keeps publication downstream of the successful Windows build and signing', () => {
     expect(release.jobs['sign-windows'].needs).toBe('windows-x64')
     for (const name of ['publish', 'publish-main', 'publish-prerelease']) {
       const windows = name === 'publish-main' ? 'windows-x64' : 'sign-windows'
-      expect(release.jobs[name].needs).toEqual(['macos-apple-silicon', windows])
-      expect(release.jobs[name].if).toContain("needs.macos-apple-silicon.result == 'success'")
+      expect(release.jobs[name].needs).toEqual([windows])
+      expect(release.jobs[name].if).not.toContain('macos-apple-silicon')
       expect(release.jobs[name].if).toContain(`needs.${windows}.result == 'success'`)
     }
   })

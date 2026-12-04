@@ -16,11 +16,11 @@ describe('fork publication and optional source validator', () => {
     expect(result.status, result.stderr).toBe(0)
   })
 
-  it('publishes only after native and signing dependencies succeed', () => {
+  it('publishes only after Windows build and signing dependencies succeed', () => {
     for (const name of ['publish', 'publish-main', 'publish-prerelease']) {
       const windows = name === 'publish-main' ? 'windows-x64' : 'sign-windows'
-      expect(jobs[name].needs).toEqual(['macos-apple-silicon', windows])
-      expect(jobs[name].if).toContain("needs.macos-apple-silicon.result == 'success'")
+      expect(jobs[name].needs).toEqual([windows])
+      expect(jobs[name].if).not.toContain('macos-apple-silicon')
       expect(jobs[name].if).toContain(`needs.${windows}.result == 'success'`)
       const steps = jobs[name].steps
       if (name === 'publish-main') {

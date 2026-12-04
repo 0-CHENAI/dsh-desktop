@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -70,20 +70,16 @@ jobs:
           key: desktop-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/office-runtime/**', 'scripts/*ppt*', 'scripts/ppt/**', 'packages/dsh-desktop-office/**', 'packages/ppt-runtime/**', 'packages/office-runtime/**', 'patches/**', 'package-lock.json') }}
           restore-keys: |
             desktop-runtime-${{ runner.os }}-${{ runner.arch }}-
-      - run: node scripts/verify/verify-target.mjs ${{ runner.os == 'Windows' && 'win32' || 'darwin' }} ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
+      - run: node scripts/verify/verify-target.mjs win32 ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
       - run: npm run build
       - run: node scripts/check-desktop-profile.cjs
-      - if: runner.os == 'macOS'
-        run: node scripts/verify/verify-image-electron.mjs
-      - if: runner.os == 'Windows'
-        run: node scripts/check-windows-titlebar-layout.cjs
+      - run: node scripts/check-windows-titlebar-layout.cjs
       # Package this job's validated build without rebuilding the Office payload.
       - run: npm exec -- electron-builder --dir --config electron-builder.dev.cjs
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           CSC_FOR_PULL_REQUEST: 'true'
-      - if: runner.os == 'Windows'
-        run: node scripts/check-desktop-profile.cjs dist-dev/win-unpacked/resources/app.asar dist-dev/win-unpacked/resources "dist-dev/win-unpacked/DSH Desktop Dev.exe"
+      - run: node scripts/check-desktop-profile.cjs dist-dev/win-unpacked/resources/app.asar dist-dev/win-unpacked/resources "dist-dev/win-unpacked/DSH Desktop Dev.exe"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

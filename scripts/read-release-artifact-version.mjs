@@ -4,8 +4,11 @@ import { fileURLToPath } from 'node:url'
 
 // electron-builder writes a top-level stable version into each update manifest.
 // Use those versions instead of recomputing from tags after the build finishes.
-export function readReleaseArtifactVersion(directory) {
-  const versions = ['latest-mac.yml', 'latest.yml'].map(name => {
+export function readReleaseArtifactVersion(directory, manifests = ['latest.yml']) {
+  if (!Array.isArray(manifests) || manifests.length === 0) {
+    throw new Error('Expected at least one release manifest')
+  }
+  const versions = manifests.map(name => {
     const text = readFileSync(join(directory, name), 'utf8')
     const fields = [...text.matchAll(/^version:[ \t]*(.*?)[ \t]*\r?$/gm)]
     if (fields.length !== 1) throw new Error(`${name}: expected one version field`)
@@ -15,7 +18,9 @@ export function readReleaseArtifactVersion(directory) {
     }
     return value
   })
-  if (versions[0] !== versions[1]) throw new Error(`Artifact versions differ: ${versions.join(' / ')}`)
+  if (versions.some(version => version !== versions[0])) {
+    throw new Error(`Artifact versions differ: ${versions.join(' / ')}`)
+  }
   return versions[0]
 }
 

@@ -14,12 +14,10 @@ on:
       target:
         description: Platform to build
         required: false
-        default: all
+        default: windows
         type: choice
         options:
-          - all
           - windows
-          - macos
       prerelease_tag:
         description: Non-v semver tag for a production-parity pre-release (e.g. 2.1.0-rc.1)
         required: false
@@ -37,116 +35,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  macos-apple-silicon:
-    name: macOS Apple Silicon
-    if: >-
-      startsWith(github.ref, 'refs/tags/v') ||
-      github.event_name == 'pull_request' ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'macos'))
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - name: Set app version from release tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: npm version --no-git-tag-version --allow-same-version "${{ github.ref_name }}"
-      - name: Set app version from pre-release tag
-        if: inputs.prerelease_tag != ''
-        run: npm version --no-git-tag-version --allow-same-version "${{ inputs.prerelease_tag }}"
-      - name: Set app version from next patch release
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') && inputs.prerelease_tag == '' }}
-        env:
-          RELEASE_VERSION_OVERRIDE: ${{ inputs.version }}
-        run: |
-          git fetch --force --tags
-          node scripts/next-release-version.mjs --apply
-      - run: npm ci
-      - name: Cache native Office and PPT build inputs
-        uses: actions/cache@v4
-        with:
-          path: |
-            .build/office-downloads
-            .build/office-template-cache
-            .build/ppt-runtime
-          key: desktop-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/office-runtime/**', 'scripts/*ppt*', 'scripts/ppt/**', 'packages/dsh-desktop-office/**', 'packages/ppt-runtime/**', 'packages/office-runtime/**', 'patches/**', 'package-lock.json') }}
-          restore-keys: |
-            desktop-runtime-${{ runner.os }}-${{ runner.arch }}-
-      - run: npm run typecheck
-      - run: npm run build
-      - run: npm exec -- vitest run
-        env:
-          DSH_PPT_FONT_EVIDENCE: ${{ runner.temp }}/ppt-font-evidence
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: release-ppt-font-evidence-macos
-          path: ${{ runner.temp }}/ppt-font-evidence
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: Build and check the actual Harness client on native macOS
-        run: |
-          node scripts/check-desktop-profile.cjs
-          node scripts/verify/verify-image-electron.mjs
-      - name: Build ad-hoc signed Apple Silicon release package
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.prerelease_tag != ''
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          # electron-builder otherwise skips even explicit ad-hoc signing for pull-request builds.
-          CSC_FOR_PULL_REQUEST: 'true'
-        run: node scripts/verify/verify-target.mjs darwin arm64 && npm exec -- electron-builder --mac --arm64 --publish never
-      - name: Build ad-hoc signed Apple Silicon development package
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') && inputs.prerelease_tag == '' }}
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          # Safe here because the configured identity is the keyless ad-hoc identity (`-`).
-          CSC_FOR_PULL_REQUEST: 'true'
-        run: node scripts/verify/verify-target.mjs darwin arm64 && npm exec -- electron-builder --mac --arm64 --publish never --config electron-builder.dev.cjs
-      - name: Preserve Apple Silicon update metadata
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.prerelease_tag != ''
-        run: mv dist/latest-mac.yml dist/latest-mac-arm64.yml
-      - name: Verify Apple Silicon release package signatures
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.prerelease_tag != ''
-        run: >-
-          node scripts/verify-macos-package.mjs
-          dist
-          'DSH Desktop'
-          dsh-desktop-mac-arm64
-          arm64
-      - name: Verify Apple Silicon development package signatures
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') && inputs.prerelease_tag == '' }}
-        run: >-
-          node scripts/verify-macos-package.mjs
-          dist-dev
-          'DSH Desktop Dev'
-          dsh-desktop-dev-mac-arm64
-          arm64
-      - uses: actions/upload-artifact@v4
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.prerelease_tag != ''
-        with:
-          name: macos-apple-silicon
-          path: |
-            dist/dsh-desktop-mac-arm64.dmg
-            dist/dsh-desktop-mac-arm64.zip
-            dist/dsh-desktop-mac-arm64.zip.blockmap
-            dist/latest-mac-arm64.yml
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') && inputs.prerelease_tag == '' }}
-        with:
-          name: macos-apple-silicon-dev
-          path: |
-            dist-dev/dsh-desktop-dev-mac-arm64.dmg
-            dist-dev/dsh-desktop-dev-mac-arm64.zip
-            dist-dev/dsh-desktop-dev-mac-arm64.zip.blockmap
-            dist-dev/latest-mac.yml
-          if-no-files-found: error
-
   windows-x64:
     name: Windows x64
     if: >-
@@ -154,7 +42,7 @@ jobs:
       github.event_name == 'pull_request' ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_dispatch' &&
-        (inputs.target == 'all' || inputs.target == 'windows' || inputs.prerelease_tag != ''))
+        (inputs.target == 'windows' || inputs.prerelease_tag != ''))
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
@@ -362,10 +250,8 @@ jobs:
       always() &&
       startsWith(github.ref, 'refs/tags/v') &&
       inputs.prerelease_tag == '' &&
-      needs.macos-apple-silicon.result == 'success' &&
       needs.sign-windows.result == 'success'
     needs:
-      - macos-apple-silicon
       - sign-windows
     runs-on: ubuntu-24.04
     steps:
@@ -379,18 +265,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - uses: actions/download-artifact@v4
         with:
-          pattern: macos-*
-          path: release-assets
-          merge-multiple: true
-      - uses: actions/download-artifact@v4
-        with:
           name: windows-x64
           path: release-assets
-      - name: Merge macOS update metadata
-        run: |
-          set -euo pipefail
-          cp release-assets/latest-mac-arm64.yml release-assets/latest-mac.yml
-          rm -f release-assets/latest-mac-arm64.yml
       - name: Verify release assets before publication
         run: |
           set -euo pipefail
@@ -427,7 +303,6 @@ jobs:
             echo "MODELS_TOKEN not set; using the deterministic GitHub release note."
             python3 .github/scripts/github_release_notes.py generate-fallback --tag "$RELEASE_TAG" --output "$out"
           fi
-          printf '%s\n' '- macOS 包使用 ad-hoc 代码签名但未通过 Apple 公证；首次打开需在“系统设置 > 隐私与安全性”中选择“仍要打开”，不需要执行 `xattr` 或关闭 Gatekeeper。' >> "$out"
       - name: Create or update release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -551,10 +426,8 @@ jobs:
       always() &&
       github.event_name == 'workflow_dispatch' &&
       inputs.prerelease_tag != '' &&
-      needs.macos-apple-silicon.result == 'success' &&
       needs.sign-windows.result == 'success'
     needs:
-      - macos-apple-silicon
       - sign-windows
     runs-on: ubuntu-24.04
     steps:
@@ -568,18 +441,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - uses: actions/download-artifact@v4
         with:
-          pattern: macos-*
-          path: release-assets
-          merge-multiple: true
-      - uses: actions/download-artifact@v4
-        with:
           name: windows-x64
           path: release-assets
-      - name: Merge macOS update metadata
-        run: |
-          set -euo pipefail
-          cp release-assets/latest-mac-arm64.yml release-assets/latest-mac.yml
-          rm -f release-assets/latest-mac-arm64.yml
       - name: Verify release assets before publication
         run: node scripts/verify/verify-release-assets.mjs release-assets "${{ inputs.prerelease_tag }}"
       - name: Create or update pre-release
@@ -594,7 +457,6 @@ jobs:
               --prerelease \
               --target "$GITHUB_SHA" \
               --generate-notes \
-              --notes 'macOS 包使用 ad-hoc 代码签名但未通过 Apple 公证；首次打开需在“系统设置 > 隐私与安全性”中选择“仍要打开”，不需要执行 `xattr` 或关闭 Gatekeeper。' \
               --title "DSH Desktop $RELEASE_TAG（预发布）" \
               --repo "$GITHUB_REPOSITORY"
           fi
@@ -692,20 +554,14 @@ jobs:
       always() &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main' &&
-      needs.macos-apple-silicon.result == 'success' &&
       needs.windows-x64.result == 'success'
     needs:
-      - macos-apple-silicon
       - windows-x64
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
-        with:
-          name: macos-apple-silicon-dev
-          path: release-assets
       - uses: actions/download-artifact@v4
         with:
           name: windows-x64-dev
@@ -740,7 +596,7 @@ jobs:
             echo "MODELS_TOKEN not set; using the deterministic GitHub release note."
             python3 .github/scripts/github_release_notes.py generate-fallback --tag "$tag" --output "$out"
           fi
-          printf '%s\n' '- macOS 包使用 ad-hoc 代码签名但未通过 Apple 公证；首次打开需在“系统设置 > 隐私与安全性”中选择“仍要打开”，更新需手动下载安装；Windows Dev 包未使用 UKey 签名。' >> "$out"
+          printf '%s\n' '- Windows Dev 包未使用 UKey 签名。' >> "$out"
           python3 .github/scripts/github_release_notes.py validate --tag "$tag" --input "$out"
       - name: Publish GitHub Release
         env:

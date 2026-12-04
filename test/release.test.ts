@@ -292,15 +292,19 @@ describe('GitHub release contract', () => {
     ])
     expect(packageJson.build.win.verifyUpdateCodeSignature).toBe(false)
     for (const asset of [
-      'latest-mac-arm64.yml',
-      'latest-mac.yml',
       'latest.yml',
-      'dsh-desktop-mac-arm64.zip.blockmap',
       'dsh-desktop-windows-x64-setup.exe.blockmap'
     ]) {
       expect(workflow).toContain(asset)
     }
-    expect(workflow).toContain('cp release-assets/latest-mac-arm64.yml release-assets/latest-mac.yml')
+    for (const removed of [
+      'latest-mac-arm64.yml',
+      'latest-mac.yml',
+      'dsh-desktop-mac-arm64.zip.blockmap',
+      'cp release-assets/latest-mac-arm64.yml release-assets/latest-mac.yml'
+    ]) {
+      expect(workflow).not.toContain(removed)
+    }
     expect(workflow).toContain('Verify release assets before publication')
     expect(workflow).toContain('verify-release-assets.mjs release-assets')
   })
@@ -366,14 +370,15 @@ describe('GitHub release contract', () => {
     expect(targetVerifier).toContain('Electron Node mode cannot load the Harness native loader')
   })
 
-  it('builds and publishes every supported platform', async () => {
+  it('builds and publishes Windows x64 without hosted macOS jobs', async () => {
     const workflow = await readFile(
       path.join(projectRoot, '.github', 'workflows', 'release.yml'),
       'utf8'
     )
 
-    expect(workflow).toContain('runs-on: macos-15')
+    expect(workflow).not.toContain('runs-on: macos-15')
     expect(workflow).not.toContain('runs-on: macos-15-intel')
+    expect(workflow).not.toContain('macos-apple-silicon:')
     expect(workflow).toContain('runs-on: windows-2022')
     expect(workflow).toContain('node scripts/verify/verify-target.mjs win32 x64 && node scripts/release/electron-builder-windows.mjs --win --x64 --publish never --config electron-builder.dev.cjs')
     expect(workflow).toContain('Smoke test packaged Windows Harness')
@@ -396,16 +401,16 @@ describe('GitHub release contract', () => {
     expect(workflow).toContain('--prerelease')
     expect(workflow).toContain('name: windows-x64-dev')
     expect(workflow).toContain('dist-dev/dsh-desktop-dev-windows-x64-setup.exe')
-    // Intel macOS remains a manual packaging target, not a CI publication job.
-    for (const asset of releaseAssets.filter(name => !name.includes('mac-x64'))) expect(workflow).toContain(asset)
+    expect(workflow).toContain('dsh-desktop-windows-x64-setup.exe')
+    expect(workflow).not.toContain('dsh-desktop-mac-arm64.dmg')
     expect(
       workflow.match(
         /npm version --no-git-tag-version --allow-same-version "\$\{\{ github\.ref_name \}\}"/g
       )
-    ).toHaveLength(2)
+    ).toHaveLength(1)
   })
 
-  it('publishes main builds only after both platforms pass and uses their artifact version', async () => {
+  it('publishes main builds after Windows x64 passes and uses its artifact version', async () => {
     const workflow = (
       await readFile(
         path.join(projectRoot, '.github', 'workflows', 'release.yml'),
@@ -418,7 +423,7 @@ describe('GitHub release contract', () => {
     expect(workflow).toContain('name: Publish GitHub Release from main')
     expect(publishMain).toContain("github.event_name == 'push'")
     expect(publishMain).toContain("github.ref == 'refs/heads/main'")
-    expect(publishMain).toContain("needs.macos-apple-silicon.result == 'success'")
+    expect(publishMain).not.toContain('macos-apple-silicon')
     expect(publishMain).toContain("needs.windows-x64.result == 'success'")
     expect(publishMain).toContain('scripts/read-release-artifact-version.mjs release-assets')
     expect(publishMain).not.toContain('scripts/next-release-version.mjs')
@@ -426,42 +431,28 @@ describe('GitHub release contract', () => {
     expect(publishMain).toContain('--target "$GITHUB_SHA"')
     expect(publishMain).toContain('--latest')
     expect(publishMain).toContain('refusing to overwrite it')
-    expect(publishMain).toContain('macOS 包使用 ad-hoc 代码签名但未通过 Apple 公证')
-    expect(publishMain).toContain('系统设置 > 隐私与安全性')
+    expect(publishMain).not.toContain('macOS 包使用 ad-hoc 代码签名但未通过 Apple 公证')
     expect(publishMain).toContain('Windows Dev 包未使用 UKey 签名')
     expect(workflow).toContain('scripts/next-release-version.mjs --apply')
-    expect(workflow.match(/Set app version from next patch release/g)).toHaveLength(2)
+    expect(workflow.match(/Set app version from next patch release/g)).toHaveLength(1)
     expect(workflow).toContain('RELEASE_VERSION_OVERRIDE')
     expect(workflow).toContain('description: Override the next version')
   })
 
-  it('ad-hoc signs and verifies macOS releases without Apple credentials or notarization', async () => {
+  it('keeps upstream ad-hoc macOS packaging config while omitting macOS jobs from release CI', async () => {
     const workflow = await readFile(
       path.join(projectRoot, '.github', 'workflows', 'release.yml'),
       'utf8'
     )
-    const macos = workflow.slice(workflow.indexOf('  macos-apple-silicon:'), workflow.indexOf('  windows-x64:'))
     const packageJson = JSON.parse(
       await readFile(path.join(projectRoot, 'package.json'), 'utf8')
     ) as { build: { mac: { identity?: string; hardenedRuntime?: boolean } } }
-    expect(macos).not.toContain('secrets.DESKTOP_')
-    expect(macos).not.toContain('signing_keychain')
-    expect(macos).not.toContain('notarytool')
-    expect(macos).not.toContain('stapler')
-    expect(macos.match(/CSC_IDENTITY_AUTO_DISCOVERY: 'false'/g)).toHaveLength(2)
-    expect(macos.match(/CSC_FOR_PULL_REQUEST: 'true'/g)).toHaveLength(2)
     expect(packageJson.build.mac.identity).toBe('-')
     expect(packageJson.build.mac.hardenedRuntime).toBe(false)
-    expect(macos).toContain('run: node scripts/verify/verify-target.mjs darwin arm64 && npm exec -- electron-builder --mac --arm64 --publish never')
-    expect(macos).toContain('run: node scripts/verify/verify-target.mjs darwin arm64 && npm exec -- electron-builder --mac --arm64 --publish never --config electron-builder.dev.cjs')
-    expect(macos.match(/scripts\/verify-macos-package\.mjs/g)).toHaveLength(2)
-    expect(macos).toContain("'DSH Desktop Dev'")
-    expect(macos).toContain("!startsWith(github.ref, 'refs/tags/v') && inputs.prerelease_tag == ''")
-    expect(macos).toContain('dist/latest-mac-arm64.yml')
-    expect(macos).toContain('dist-dev/latest-mac.yml')
+    expect(workflow).not.toContain('macos-apple-silicon:')
     expect(workflow).not.toContain('macos-intel:')
-    expect(workflow.match(/macOS 包使用 ad-hoc 代码签名但未通过 Apple 公证/g)).toHaveLength(3)
-    expect(workflow).toContain('不需要执行 `xattr` 或关闭 Gatekeeper')
+    expect(workflow).not.toContain('scripts/verify-macos-package.mjs')
+    expect(workflow).not.toContain('macOS 包使用 ad-hoc 代码签名但未通过 Apple 公证')
   })
 
   it('signs Windows installers on the local UKey runner before publishing', async () => {
@@ -484,7 +475,7 @@ describe('GitHub release contract', () => {
     expect(workflow).toContain('finalize-windows-release.mjs')
     // Version comes from the pre-release input on a dispatch, else the tag ref.
     expect(workflow).toContain('version="${PRERELEASE_TAG:-${GITHUB_REF_NAME#v}}"')
-    expect(workflow).toContain('pattern: macos-*')
+    expect(workflow).not.toContain('pattern: macos-*')
     expect(workflow).toMatch(
       /publish:[\s\S]*?needs\.sign-windows\.result == 'success'[\s\S]*?- sign-windows/
     )
