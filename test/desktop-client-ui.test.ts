@@ -11,7 +11,7 @@ interface Registration {
 }
 
 describe('DSH Desktop client slot occupants', () => {
-  it('registers one occupant per brand seat and includes the mark in the combined sidebar wordmark', async () => {
+  it('shows one official whale beside the sidebar wordmark and the same whale in the conversation hero', async () => {
     const source = await readFile(
       path.join(projectRoot, 'packages', 'dsh-desktop-client-ui', 'client.js'),
       'utf8'
@@ -55,6 +55,7 @@ describe('DSH Desktop client slot occupants', () => {
       props: { ...props, children }
     })
     const BrandWordmark = vi.fn()
+    const FishLogo = vi.fn()
     const plugin = definition!.factory((id) => {
       if (id === 'react') {
         return {
@@ -64,7 +65,7 @@ describe('DSH Desktop client slot occupants', () => {
         }
       }
       if (id === '@deepseek-ai/dsh-client-ui-primitives') {
-        return { BrandWordmark }
+        return { BrandWordmark, FishLogo }
       }
       throw new Error(`Unexpected client dependency: ${id}`)
     })
@@ -114,30 +115,10 @@ describe('DSH Desktop client slot occupants', () => {
       ({ config }) => config.name === 'sidebar.brand.name'
     )!.component({}) as { type: unknown; props: Record<string, unknown> }
     expect(sidebarName.type).toBe(BrandWordmark)
-    // Harness now consumes this combined wordmark without a separate mark.
-    expect(sidebarName.props.includeMark).toBe(true)
+    expect(sidebarName.props.includeMark).toBe(false)
 
-    const sidebarMark = registrations.find(
-      ({ config }) => config.name === 'sidebar.brand.mark'
-    )!.component({ size: 24 }) as { type: unknown; props: Record<string, unknown> }
-    const renderMark = sidebarMark.type as (props: Record<string, unknown>) => { type: unknown; props: Record<string, unknown> }
-    const sidebarSvg = renderMark(sidebarMark.props)
-    expect(sidebarSvg.type).toBe('svg')
-    expect(sidebarSvg.props.height).toBe(17)
-    const [markPath] = sidebarSvg.props.children as Array<{ type: unknown; props: Record<string, unknown> }>
-    if (!markPath) throw new Error('Expected the sidebar brand SVG path')
-    expect(markPath.type).toBe('path')
-    expect(markPath.props.fill).toBe('currentColor')
-
-    const heroMark = registrations.find(
-      ({ config }) => config.name === 'conversation.hero.brand.mark'
-    )!.component({ size: 34, className: 'hero-mark' }) as { type: unknown; props: Record<string, unknown> }
-    expect(heroMark.type).toBe(sidebarMark.type)
-    for (const size of [24, 34, 48]) {
-      const heroSvg = renderMark({ ...heroMark.props, size })
-      expect(heroSvg.type).toBe('svg')
-      expect(heroSvg.props).toMatchObject({ width: size, height: size, className: 'hero-mark', viewBox: sidebarSvg.props.viewBox })
-      expect(heroSvg.props.children).toEqual(sidebarSvg.props.children)
+    for (const name of ['sidebar.brand.mark', 'conversation.hero.brand.mark']) {
+      expect(registrations.find(({ config }) => config.name === name)?.component).toBe(FishLogo)
     }
   })
 })
