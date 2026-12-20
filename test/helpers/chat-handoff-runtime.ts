@@ -26,7 +26,7 @@ export function fullChatRuntime(extra = {}) {
         if (name === '@deepseek-ai/dsh-client-store') return { notifySubscribers: (listeners: Set<() => void>) => {
           for (const listener of listeners) listener()
         } }
-        if (name === '@deepseek-ai/dsh-client-ui-primitives') return {}
+        if (name === '@deepseek-ai/dsh-client-ui-primitives' || name === '@deepseek-ai/dsh-client-ui-primitives/client') return {}
         // Virtualization is a browser renderer service; projection replay does
         // not mount it. Real React/Electron gates cover the actual scrollport.
         if (name === '@tanstack/react-virtual') return {}

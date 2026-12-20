@@ -40,25 +40,27 @@ function loadAgentPresetModule() {
         : null
     )
   }
+  const primitives = {
+    Menu,
+    Toast: () => null,
+    Button: (props) => React.createElement('button', props),
+    Modal: () => null,
+    IconAgentPresetOutlineRegular: Icon,
+    IconChevronDownOutlineRegular: Icon,
+    IconSearchOutlineRegular: Icon,
+    IconSparkleRegular: Icon,
+    IconWarningOutlineRegular: Icon,
+    IconPlusOutlineRegular: Icon,
+    IconTrashOutlineRegular: Icon,
+    IconDownloadOutlineRegular: Icon,
+    IconUploadOutlineRegular: Icon
+  }
   const vendors = {
     react: React,
     'react/jsx-runtime': jsxRuntime,
     '@deepseek-ai/dsh-client-store': { createSnapshotStore: (v) => ({ getSnapshot: () => v, set() {}, subscribe: () => () => {} }) },
-    '@deepseek-ai/dsh-client-ui-primitives': {
-      Menu,
-      Toast: () => null,
-      Button: (props) => React.createElement('button', props),
-      Modal: () => null,
-      IconAgentPresetOutlineRegular: Icon,
-      IconChevronDownOutlineRegular: Icon,
-      IconSearchOutlineRegular: Icon,
-      IconSparkleRegular: Icon,
-      IconWarningOutlineRegular: Icon,
-      IconPlusOutlineRegular: Icon,
-      IconTrashOutlineRegular: Icon,
-      IconDownloadOutlineRegular: Icon,
-      IconUploadOutlineRegular: Icon
-    }
+    '@deepseek-ai/dsh-client-ui-primitives': primitives,
+    '@deepseek-ai/dsh-client-ui-primitives/client': primitives
   }
   const previousLoader = window.__ModuleLoader__
   window.__ModuleLoader__ = {

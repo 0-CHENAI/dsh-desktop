@@ -9,7 +9,7 @@ import { DesktopHostProcess } from '../../src/main/shell/backend/host-process'
 import { electronNodeExecutable } from '../../src/main/shell/backend/electron-node-executable'
 import { writeDesktopProductPatch } from '../../src/main/shell/product-patch'
 import { DESKTOP_IPC, SCHEME } from '../../src/main/shell/window/ipc'
-import { authenticateWebHost, dispatchAppDocument } from '../../src/main/shell/window/web-document'
+import { dispatchAppDocument } from '../../src/main/shell/window/web-document'
 import { SafeModeFrame } from '../../src/main/safe-mode-frame'
 import { buildSafeModeViewModel } from '../../src/main/safe-mode'
 import { desktopResourceUrl, installDesktopProtocol, SAFE_MODE_PAGE, DESKTOP_SCHEME } from '../../src/main/desktop-protocol'
@@ -78,9 +78,9 @@ export function apply() { writeFileSync(process.env.DSH_SMOKE_LOCAL_MARKER, JSON
   console.log('Desktop smoke: physical local plugin retained its own dependency and loaded the current installation Harness peer')
   console.log('Desktop smoke: isolated Host ready')
   const launchToken = new URL(state.url).searchParams.get('token') ?? ''
-  // Assert real unauthenticated rejection before using the process-local token.
+  // Assert real unauthenticated rejection before using the parent-authenticated cookie.
   assert.equal((await fetch(new URL('/api/session/list', state.url), { method: 'POST' })).status, 401)
-  const cookie = await authenticateWebHost(state.url)
+  const cookie = await runtime.readyCookie()
   console.log('Desktop smoke: Host authenticated')
   protocol.handle(SCHEME, request => dispatchAppDocument(request, {
     frontendRoot: join(runtimeRoot, 'node_modules/@deepseek-ai/dsh-web-frontend/dist'), hostUrl: state.url, cookie

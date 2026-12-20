@@ -55,7 +55,10 @@ export function updateHeadline(status: UpdateStatus, locale: UpdateLocale): Upda
         ? status.manualUpdateReason === 'readonly-macos' ? 'manualReadonly' : 'manualDownload'
         : 'readyDownload', { version })
     }
-    case 'downloading': return { title: t('downloading'), description: `${version} · ${Math.round(status.percent ?? 0)}%` }
+    case 'downloading': {
+      const progress = `${Math.round(status.percent ?? 0)}%`
+      return { title: t('downloading'), description: version ? `${version} · ${progress}` : progress }
+    }
     case 'downloaded': return { title: t('ready'), description: t('nextLaunch', { version }) }
     case 'up-to-date': return { title: t('upToDate'), description: t('currently', { version: status.currentVersion }) }
     case 'unsupported': return { title: t('unsupported'), description: t('website') }

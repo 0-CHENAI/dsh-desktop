@@ -8,6 +8,8 @@ import { describe, expect, it, vi } from 'vitest'
 async function load(bridge: unknown) {
   const registrations = new Map<string, (props: unknown) => unknown>()
   const effects: Array<() => unknown> = []
+  const cells: Array<{ value?: unknown; current?: unknown } | undefined> = []
+  let cursor = 0
   document.head.replaceChildren()
   const dom = { window }
   let definition: { factory: (require: (name: string) => unknown) => { apply: (ctx: unknown) => void } } | undefined
@@ -18,9 +20,23 @@ async function load(bridge: unknown) {
   const plugin = definition!.factory(name => name === 'react' ? {
     createElement: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }),
     useEffect: (effect: () => unknown) => { effects.push(effect) },
-    useState: (initial: unknown) => [initial, vi.fn()], useRef: (current: unknown) => ({ current })
+    useState: (initial: unknown) => {
+      const index = cursor++
+      const cell = cells[index] ?? { value: initial }
+      cells[index] = cell
+      return [cell.value, (next: unknown) => {
+        cell.value = typeof next === 'function' ? (next as (value: unknown) => unknown)(cell.value) : next
+      }]
+    },
+    useRef: (current: unknown) => {
+      const index = cursor++
+      const cell = cells[index] ?? { current }
+      cells[index] = cell
+      return cell
+    }
   } : { Tooltip: 'Tooltip' })
   plugin.apply({
+    theme: { overrideTokens: () => () => undefined },
     slots: {
       inject: (_name: string, callback: () => unknown) => {
         const result = callback()
@@ -30,7 +46,7 @@ async function load(bridge: unknown) {
     },
     locale: { register: () => undefined, bind: () => (key: string) => key }, effect: (callback: () => unknown) => callback()
   })
-  return { registrations, effects, dom }
+  return { registrations, effects, dom, resetHooks: () => { cursor = 0 } }
 }
 
 describe('repair draft admission', () => {

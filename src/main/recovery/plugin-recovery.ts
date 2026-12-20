@@ -3,6 +3,7 @@ import { lstat, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promi
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parse } from 'yaml'
 import { removeTree } from '../profile/remove-tree'
+import { COMPUTER_USE_SWITCH, readComputerUseEnabled } from '../profile/computer-use-switch'
 import { bundleEntryIds, prunePatchLayer } from '../profile/patch-layer'
 
 /**
@@ -101,6 +102,9 @@ export function isThirdPartyPackageName(packageName: string): boolean {
   )
 }
 
+// Shipped Computer Use is optional. Its profile switch is independent of market installation.
+export const COMPUTER_USE_BUNDLE = '@deepseek-ai/dsh-cua-bundle'
+
 function configuredProfilePlugins(manifest: ProfileManifest): string[] {
   const dependencies = manifest.dependencies ?? {}
   const bundles = new Set(manifest.dsh?.profile?.bundles ?? [])
@@ -165,14 +169,23 @@ export async function isStaleGenerationBundle(
  * residue: its dependency is gone, while an active profile link still points
  * into the generation registry. Including it lets Safe Mode finish an
  * interrupted uninstall without treating arbitrary bundle entries as plugins.
+ * The switchable scope also lists the built-in Computer Use switch while its
+ * profile row is enabled, and a retired bundle a profile still selects before
+ * migration.
  */
-export async function listInstalledProfilePlugins(dshHome: string, profile = 'web'): Promise<string[]> {
+export async function listInstalledProfilePlugins(dshHome: string, profile = 'web', scope: 'market' | 'switchable' = 'market'): Promise<string[]> {
   try {
     const manifest = JSON.parse(
       await readFile(profilePackageJsonPath(dshHome, profile), 'utf8')
     ) as ProfileManifest
     const dependencies = manifest.dependencies ?? {}
     const configuredPlugins = configuredProfilePlugins(manifest)
+    if (scope === 'switchable' && manifest.dsh?.profile?.bundles?.includes(COMPUTER_USE_BUNDLE)) {
+      configuredPlugins.push(COMPUTER_USE_BUNDLE)
+    }
+    if (scope === 'switchable' && await readComputerUseEnabled(dshHome, profile)) {
+      configuredPlugins.push(COMPUTER_USE_SWITCH)
+    }
     const residualCandidates = (manifest.dsh?.profile?.bundles ?? []).filter(
       (bundle) => isThirdPartyPackageName(bundle) && !(bundle in dependencies)
     )

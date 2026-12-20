@@ -13,7 +13,7 @@ const releaseAssets = [
 ]
 
 /** The exact Harness build every `@deepseek-ai/dsh-*` production dep is pinned to. */
-const HARNESS_VERSION = '0.2.2-rc.5'
+const HARNESS_VERSION = '0.3.0-rc.2'
 
 describe('GitHub release contract', () => {
   it('keeps the package and lockfile versions aligned', async () => {
@@ -395,7 +395,7 @@ describe('GitHub release contract', () => {
     expect(gate).toContain('cwd: temp')
     expect(gate).toContain("mkdtempSync(join(tmpdir(), 'dsh-desktop-profile-'))")
     expect(fixture).toContain('const state = await runtime.start()')
-    expect(fixture).toContain('await authenticateWebHost(state.url)')
+    expect(fixture).toContain('await runtime.readyCookie()')
     expect(fixture).toContain('real Harness client/sidebar')
     expect(workflow).toContain('prerelease_tag:')
     expect(workflow).toContain('--prerelease')

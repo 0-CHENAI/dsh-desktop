@@ -33,8 +33,13 @@ vi.mock('../src/main/desktop-service/diagnostics', () => ({
   attachDiagnostics: () => undefined
 }))
 
+const originalPlatform = process.platform
+
 beforeEach(() => {
   vi.resetModules()
+  if (originalPlatform !== 'darwin' && originalPlatform !== 'win32') {
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+  }
   harness.constructed = 0
   harness.appPath = mkdtempSync(join(tmpdir(), 'desktop-update-service-failure-'))
   writeFileSync(join(harness.appPath, 'package.json'), JSON.stringify({
@@ -43,6 +48,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true })
   rmSync(harness.appPath, { recursive: true, force: true })
   harness.appPath = ''
   vi.resetModules()

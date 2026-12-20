@@ -1,8 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
-import { buildForkSeed } from '@deepseek-ai/dsh-session/fork'
-import { SessionSeq } from '@deepseek-ai/dsh-session'
+import { buildForkSeed, SessionSeq } from '@deepseek-ai/dsh-session'
 
 async function fixture(completed = true) {
   const source = await readFile('node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js', 'utf8')
@@ -21,20 +20,27 @@ async function fixture(completed = true) {
     ...(completed ? [{ seq: 2, time: 2, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } }, { seq: 3, time: 3, type: 'turn/start', data: { turn: 2 } }] : [])]
   const dispose = vi.fn()
   const attachSession = vi.fn()
-  const create = vi.fn().mockResolvedValue({ agent: { id: 'session-child' } })
+  const dataFork = vi.fn(async (childId: string, options: { at: number; meta?: Record<string, unknown> }) => ({
+    childId,
+    seed: buildForkSeed(events as any, SessionSeq(options.at)),
+    inheritedEventCount: options.at + 1,
+    meta: { cwd: '/project', ...options.meta }
+  }))
+  const createFromData = vi.fn().mockResolvedValue({ agent: { id: 'session-child' } })
   const agents = {
     resolvedAgentOptions: vi.fn().mockResolvedValue({ provider: 'custom', model: 'selected' }),
     composeAgent: vi.fn().mockResolvedValue({ agentPreset: 'preset', setup: 'setup' }),
     presetForObservation: vi.fn().mockReturnValue('preset'), retainHandle: vi.fn()
   }
   const ctx = {
+    sessions: { get: vi.fn(() => undefined) },
     sessionQuery: { observeSession: vi.fn().mockResolvedValue({
-      header: { id: 'source', cwd: '/project' }, events, [Symbol.dispose]: dispose
+      header: { id: 'source', cwd: '/project' }, events, data: { fork: dataFork }, [Symbol.dispose]: dispose
     }) },
     workspaceRegistry: { list: () => [{ id: 'workspace', sessionIds: ['source'], attachSession }] },
-    agents: { create }
+    agents: { createFromData }
   }
-  return { controller: new Controller(ctx, agents), agents, create, attachSession, dispose, events }
+  return { controller: new Controller(ctx, agents), agents, dataFork, createFromData, attachSession, dispose, events }
 }
 
 describe('issue #96 session branching', () => {
@@ -42,11 +48,19 @@ describe('issue #96 session branching', () => {
     const f = await fixture()
     await expect(f.controller.fork({ sessionId: 'source', atSeq: 2 })).resolves.toEqual({ sessionId: 'session-child' })
     expect(f.agents.resolvedAgentOptions).toHaveBeenCalledOnce()
-    expect(f.create).toHaveBeenCalledWith(expect.objectContaining({
-      seed: buildForkSeed(f.events as any, SessionSeq(2)), inheritedEventCount: 3,
-      agentOptions: { provider: 'custom', model: 'selected' },
-      meta: { cwd: '/project', parentSession: 'source', isSeeded: true, agentPreset: 'preset' }
-    }))
+    expect(f.dataFork).toHaveBeenCalledWith('session-child', {
+      at: 2,
+      meta: { parentSession: 'source', agentPreset: 'preset' }
+    })
+    expect(f.createFromData).toHaveBeenCalledWith(
+      expect.objectContaining({
+        childId: 'session-child',
+        seed: buildForkSeed(f.events as any, SessionSeq(2)),
+        inheritedEventCount: 3,
+        meta: { cwd: '/project', parentSession: 'source', agentPreset: 'preset' }
+      }),
+      { mode: 'create', agentOptions: { provider: 'custom', model: 'selected' }, setup: 'setup' }
+    )
     expect(f.attachSession).toHaveBeenCalledWith('session-child')
     expect(f.agents.retainHandle).toHaveBeenCalledOnce()
     expect(f.dispose).toHaveBeenCalledOnce()
@@ -61,12 +75,12 @@ describe('issue #96 session branching', () => {
     const f = await fixture(false)
     const original = JSON.stringify(f.events)
     await expect(f.controller.fork({ sessionId: 'source', atSeq: 1 })).resolves.toEqual({ sessionId: 'session-child' })
-    const call = f.create.mock.calls[0]
+    const call = f.createFromData.mock.calls[0]
     if (!call) throw new Error('Fork did not create a child')
-    const options = call[0]
-    expect(options.inheritedEventCount).toBe(2)
-    expect(options.seed.slice(0, 2)).toEqual(f.events)
-    expect(options.seed.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'forked' } } })
+    const child = call[0]
+    expect(child.inheritedEventCount).toBe(2)
+    expect(child.seed.slice(0, 2)).toEqual(f.events)
+    expect(child.seed.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'forked' } } })
     expect(JSON.stringify(f.events)).toBe(original)
     expect(f.attachSession).toHaveBeenCalledWith('session-child')
   })
@@ -74,7 +88,7 @@ describe('issue #96 session branching', () => {
   it('rejects a nonexistent anchor without creating a child', async () => {
     const f = await fixture(false)
     await expect(f.controller.fork({ sessionId: 'source', atSeq: 99 })).rejects.toMatchObject({ code: 'session/fork-unavailable' })
-    expect(f.create).not.toHaveBeenCalled()
+    expect(f.createFromData).not.toHaveBeenCalled()
     expect(f.dispose).toHaveBeenCalledOnce()
   })
 
@@ -82,7 +96,7 @@ describe('issue #96 session branching', () => {
     const f = await fixture()
     f.agents.resolvedAgentOptions.mockRejectedValue(new Error('model unavailable'))
     await expect(f.controller.fork({ sessionId: 'source' })).rejects.toMatchObject({ code: 'gateway/internal' })
-    expect(f.create).not.toHaveBeenCalled()
+    expect(f.createFromData).not.toHaveBeenCalled()
     expect(f.attachSession).not.toHaveBeenCalled()
     expect(f.dispose).toHaveBeenCalledOnce()
   })
@@ -101,14 +115,14 @@ describe('issue #96 session branching', () => {
     expect(end).toBeGreaterThan(start)
     const open = vi.fn()
     const alert = vi.fn()
-    const fork = failed ? vi.fn().mockRejectedValue(new Error('failed')) : vi.fn().mockResolvedValue('child')
+    const forkSession = failed ? vi.fn().mockRejectedValue(new Error('failed')) : vi.fn().mockResolvedValue('child')
     const actions = runInNewContext(`({${source.slice(start, end + 1)}})`, {
-      ctx: { sessions: { fork }, uiWorkspace: { openSession: open } }, chat: { getSnapshot: () => ({ timeline: { turns: new Map() } }) }, sessionId: 'source', window: { alert },
+      ctx: { uiWorkspace: { forkSession, openSession: open } }, chat: { getSnapshot: () => ({ timeline: { turns: new Map() } }) }, sessionId: 'source', window: { alert },
       console: { error: vi.fn() }, t: (key: string) => key
     })
     actions.forkAt(5)
     await new Promise(resolve => setImmediate(resolve))
-    expect(fork).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'source', atSeq: 5, increaseTitle: true, onCreated: expect.any(Function) }))
+    expect(forkSession).toHaveBeenCalledWith('source', expect.any(Function), { atSeq: 5 })
     if (failed) {
       expect(open).not.toHaveBeenCalled()
       expect(alert).toHaveBeenCalledWith('message.branchFailed')

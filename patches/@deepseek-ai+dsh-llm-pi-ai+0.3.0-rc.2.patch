@@ -1,0 +1,256 @@
+diff --git a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
+index 8844701..fb339c3 100644
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js
+@@ -1091,6 +1091,7 @@ const modelProfile = z.object({
+ /** A {@link modelProfile} whose id lives in the `modelOverrides` dict key. */
+ const modelOverride = z.object(modelFields);
+ const profile = z.object({
++	authFlow: z.string(),
+ 	apiKeyEnv: z.string().role("credential-ref"),
+ 	displayName: z.string(),
+ 	api: z.union(supportedProtocols()),
+@@ -1228,6 +1229,7 @@ function resolveProfiles(providers, validation = "strict") {
+ 			if (validation === "strict" || !(error instanceof PiAiCatalogError)) throw error;
+ 			catalogError ??= error.message;
+ 		}
++		if (source.authFlow !== void 0 && source.authFlow !== recordKeyFor(provider)) throw new LlmError(`llm-pi-ai: authFlow must address this provider (${recordKeyFor(provider)})`, "INVALID_AUTH_FLOW");
+ 		const { apiKeyEnv, retryPolicy, models: _models, displayName: _displayName, requestImageMaxBytes, ...rest } = source;
+ 		resolved.set(provider, {
+ 			...rest,
+@@ -1560,11 +1562,12 @@ function transportCode(message) {
+ */
+ function classifyPiAiError(message, status, rawStopReason) {
+ 	const statusSource = status === void 0 ? LEADING_HTTP_STATUS.exec(message)?.[0] ?? message : String(status);
+-	if (/\b(?:401|403)\b/.test(statusSource)) return "AUTH";
+ 	if (isQuotaExceededError(message)) return QUOTA_EXCEEDED_CODE;
++	if (/\b401\b/.test(statusSource)) return "AUTH";
++	if (/\b403\b/.test(statusSource)) return "FORBIDDEN";
+ 	if (/\b429\b/.test(statusSource) || /rate.?limit/i.test(message)) return "RATE_LIMIT";
+ 	if (/\b413\b/.test(statusSource) || /failed to buffer the request body:\s*length limit exceeded|payload too large|request body too large/i.test(message)) return "INVALID_REQUEST";
+-	if (/\b400\b/.test(statusSource) || /invalid.?request/i.test(message)) return "INVALID_REQUEST";
++	if (/\b(?:400|404|422)\b/.test(statusSource) || /invalid.?request/i.test(message)) return "INVALID_REQUEST";
+ 	if (/\b5\d\d\b/.test(statusSource)) return "SERVER";
+ 	if (status === void 0 && /upstream.?sse.?stream.?failed/i.test(message)) return "TRANSPORT";
+ 	if (status === void 0 && rawStopReason === "MALFORMED_RESPONSE") return "SERVER";
+@@ -1585,7 +1588,7 @@ function classifyPiAiError(message, status, rawStopReason) {
+ * @returns the response to classify by, or `undefined` to classify by text.
+ */
+ function failedResponse(message, response) {
+-	if (response === void 0 || !(response.status >= 400)) return void 0;
++	if (response === void 0 || typeof response.status !== "number" || !Number.isInteger(response.status) || !(response.status >= 400)) return void 0;
+ 	if (transportCode(message) !== void 0 && !new RegExp(`\\b${String(response.status)}\\b`).test(message)) return void 0;
+ 	return response;
+ }
+@@ -1613,16 +1616,17 @@ function retryAfterMs(headers) {
+ * @returns the `LlmFailure` fields the response supports.
+ */
+ function responseFacts(message, response) {
+-	if (response === void 0) return {};
++	if (response === void 0 || typeof response.status !== "number" || !Number.isInteger(response.status)) return {};
+ 	const failed = failedResponse(message, response);
+ 	if (failed === void 0 && response.status >= 400) return {};
+-	const headers = Object.fromEntries(Object.entries(response.headers).map(([name, value]) => [name.toLowerCase(), value]));
+-	const requestId = headers["request-id"] ?? headers["x-request-id"] ?? headers["x-amzn-requestid"];
++	const headers = Object.fromEntries(Object.entries(response.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
++	const rawRequestId = headers["request-id"] ?? headers["x-request-id"] ?? headers["x-amzn-requestid"];
++	const requestId = typeof rawRequestId === "string" && rawRequestId.length > 0 && !/[\r\n]/.test(rawRequestId) ? rawRequestId : void 0;
+ 	const delay = failed === void 0 ? void 0 : retryAfterMs(headers);
+ 	return {
+ 		...failed === void 0 ? {} : { status: failed.status },
+ 		...delay === void 0 ? {} : { providerRetryAfterMs: delay },
+-		...requestId === void 0 || requestId.length === 0 ? {} : { requestId: brandString(requestId) }
++		...requestId === void 0 ? {} : { requestId: brandString(requestId) }
+ 	};
+ }
+ /**
+@@ -1638,7 +1642,7 @@ function responseFacts(message, response) {
+ *   `EMPTY_RESPONSE` error, while terminal `pending` and `deferred` states map
+ *   to non-retryable `PI_AI_ERROR` failures.
+ */
+-function mapStopReason(message, contextWindow, response) {
++function mapStopReason(message, contextWindow, response, hadOutput = false) {
+ 	const piAiOverflow = isContextOverflow(message, contextWindow);
+ 	const harnessOverflow = message.stopReason === "error" && message.errorMessage !== void 0 && isContextWindowExceededError(message.errorMessage);
+ 	if (piAiOverflow || harnessOverflow) return {
+@@ -1684,17 +1688,29 @@ function mapStopReason(message, contextWindow, response) {
+ 		};
+ 		case "error": {
+ 			const text = message.errorMessage ?? "pi-ai stream error";
++			let code = classifyPiAiError(text, failedResponse(text, response)?.status, message.rawStopReason);
++			if (code === "PI_AI_ERROR" && !hadOutput && message.content.length === 0 && message.usage.output === 0) {
++				code = "PI_AI_EMPTY_ERROR";
++			}
+ 			return {
+ 				kind: "error",
+ 				failure: {
+ 					message: text,
+-					code: classifyPiAiError(text, failedResponse(text, response)?.status, message.rawStopReason),
++					code,
+ 					...responseFacts(text, response)
+ 				}
+ 			};
+ 		}
+ 	}
+ }
++/** Restore the terminal content array from completed stream blocks when a provider omits it. */
++function completeTerminalMessage(message, completed) {
++	if (Array.isArray(message.content)) return message;
++	return {
++		...message,
++		content: [...completed.entries()].sort(([left], [right]) => left - right).map(([, block]) => block)
++	};
++}
+ /**
+ * Translate the pi-ai event stream into StreamChunks. pi-ai never throws
+ * mid-stream — failures arrive as `error` events, which become error/aborted
+@@ -1714,8 +1730,12 @@ function mapStopReason(message, contextWindow, response) {
+ */
+ async function* toStreamChunks(events, contextWindow, callerSignal, requestedModel, prefixDigest, lastResponse) {
+ 	const toolIds = /* @__PURE__ */ new Map();
++	const completed = /* @__PURE__ */ new Map();
+ 	let argumentsError;
+-	for await (const event of events) switch (event.type) {
++	let hadOutput = false;
++	for await (const event of events) {
++		if (["text_delta", "text_end", "thinking_delta", "thinking_end", "toolcall_start", "toolcall_delta", "toolcall_end"].includes(event.type)) hadOutput = true;
++		switch (event.type) {
+ 		case "start": break;
+ 		case "text_start":
+ 			yield {
+@@ -1731,16 +1751,19 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
+ 				text: event.delta
+ 			};
+ 			break;
+-		case "text_end":
++		case "text_end": {
++			const block = {
++				type: "text",
++				text: event.content
++			};
++			completed.set(event.contentIndex, event.partial?.content?.[event.contentIndex] ?? { type: "text", text: event.content });
+ 			yield {
+ 				type: "block-end",
+ 				index: event.contentIndex,
+-				block: {
+-					type: "text",
+-					text: event.content
+-				}
++				block
+ 			};
+ 			break;
++		}
+ 		case "thinking_start":
+ 			yield {
+ 				type: "block-start",
+@@ -1755,16 +1778,19 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
+ 				text: event.delta
+ 			};
+ 			break;
+-		case "thinking_end":
++		case "thinking_end": {
++			const block = {
++				type: "reasoning",
++				text: event.content
++			};
++			completed.set(event.contentIndex, event.partial?.content?.[event.contentIndex] ?? { type: "thinking", thinking: event.content });
+ 			yield {
+ 				type: "block-end",
+ 				index: event.contentIndex,
+-				block: {
+-					type: "reasoning",
+-					text: event.content
+-				}
++				block
+ 			};
+ 			break;
++		}
+ 		case "toolcall_start": {
+ 			const partial = event.partial.content[event.contentIndex];
+ 			const id = partial?.type === "toolCall" ? partial.id : "";
+@@ -1792,6 +1818,7 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
+ 			break;
+ 		}
+ 		case "toolcall_end":
++			completed.set(event.contentIndex, event.toolCall);
+ 			if (event.toolCall.argumentsError !== void 0) {
+ 				argumentsError ??= `Tool call "${event.toolCall.name}": ${event.toolCall.argumentsError}`;
+ 				break;
+@@ -1807,18 +1834,20 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
+ 				}
+ 			};
+ 			break;
+-		case "done":
++		case "done": {
++			const message = completeTerminalMessage(event.message, completed);
+ 			yield {
+ 				type: "usage",
+-				usage: mapUsage(event.message.usage)
++				usage: mapUsage(message.usage)
+ 			};
+-			if (argumentsError !== void 0 && event.message.stopReason !== "length") throw new LlmError(argumentsError, "INVALID_TOOL_ARGUMENTS");
++			if (argumentsError !== void 0 && message.stopReason !== "length") throw new LlmError(argumentsError, "INVALID_TOOL_ARGUMENTS");
+ 			yield {
+ 				type: "finish",
+-				reason: mapStopReason(event.message, contextWindow),
+-				replayState: toPiReplayState(event.message, requestedModel, prefixDigest)
++				reason: mapStopReason(message, contextWindow),
++				replayState: toPiReplayState(message, requestedModel, prefixDigest)
+ 			};
+ 			return;
++		}
+ 		case "error":
+ 			yield {
+ 				type: "usage",
+@@ -1829,10 +1858,11 @@ async function* toStreamChunks(events, contextWindow, callerSignal, requestedMod
+ 				reason: mapStopReason(callerSignal?.aborted ? {
+ 					...event.error,
+ 					stopReason: "aborted"
+-				} : event.error, contextWindow, lastResponse?.())
++				} : event.error, contextWindow, lastResponse?.(), hadOutput)
+ 			};
+ 			return;
+ 	}
++	}
+ 	throw new LlmError("pi-ai event stream ended without done/error", "STREAM_CLOSED");
+ }
+ //#endregion
+@@ -2124,6 +2154,7 @@ function requestHeaders(configured, options, baseURL, prepare) {
+ 		});
+ 		const headers = prepare === void 0 ? initial : prepare(request, initial);
+ 		for (const [name, value] of Object.entries(attributionHeaders())) headers.set(name, value);
++		if (options.sessionId !== void 0) headers.set("x-deepseek-harness-session-id", String(options.sessionId));
+ 		return Object.fromEntries(headers);
+ 	} catch (error) {
+ 		throw new LlmError(`pi-ai request header preparation failed for provider "${options.provider}": ${requestHeaderDiagnostic(error)}`, "REQUEST_HEADERS", { cause: error });
+@@ -2959,7 +2990,7 @@ function registerPiAiFlows(ctx, auth) {
+ 		}
+ 		ctx.authorization.registerFlow({
+ 			key: recordKeyFor(providerId),
+-			label: provider.name,
++			label: provider.id === "openai-codex" ? "ChatGPT" : provider.name,
+ 			methods: [first, ...rest],
+ 			async run(session) {
+ 				const models = createModels(auth);
+@@ -3484,6 +3515,8 @@ function apply(ctx, config) {
+ 				illegalCharacters: `contains characters no HTTP header can carry; set ${ref} to the raw key alone (the web Models page writes it)`
+ 			}[checked.reason]}`, INVALID_CREDENTIAL_CODE);
+ 		}
++		const flow = profile.authFlow ?? (catalogProvider(provider)?.auth.oauth !== void 0 ? recordKeyFor(provider) : void 0);
++		if (flow !== void 0 && (await credentials?.describeRecord(flow))?.configured === true) return void 0;
+ 		throw new LlmError(`llm-pi-ai: no credential for provider route "${provider}"; its profile resolves ${ref}, which is not set — store ${ref} through the credentials service (the web Models page writes it) or export it, and remove apiKeyEnv only if this provider should authenticate from pi-ai's own environment discovery`, "MISSING_CREDENTIAL");
+ 	};
+ 	const auth = {
+diff --git a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/types/config.d.ts b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/types/config.d.ts
+index de5f8de..d296d73 100644
+--- a/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/types/config.d.ts
++++ b/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/types/config.d.ts
+@@ -66,6 +66,8 @@ export declare const DEFAULT_INPUT: readonly PiAiModality[];
+ export type { PiAiCompatProfile, PiAiModality, PiAiModelOverride, PiAiModelProfile, PiAiReasoningEfforts, PiAiThinkingFormat, } from './catalog.ts';
+ /** Configuration for one pi-ai provider route; the `providers` dict key IS the route. */
+ export interface PiAiProviderProfile {
++    /** The registered flow must use llm-pi-ai/<provider> so the adapter reads its record. */
++    authFlow?: string;
+     /** Credential reference (environment-variable name) resolved per request through `ctx.credentials`. */
+     apiKeyEnv?: string;
+     /** Name shown by configuration surfaces; defaults to the route key. */

@@ -37,9 +37,10 @@ it('keeps actual update controls mounted across progress and blocks dismissal du
   const apply = (status: UpdateStatus) => ipc.handlers.get('updates:status-changed')?.({}, status)
   const state: UpdateStatus = { phase: 'downloading', availableVersion: '1.1.0', currentVersion: '1.0.0', manual: false, percent: 1, locale: 'zh' }
   apply(state)
-  const selectors = ['.card', '.app-icon', '.secondary']
+  const selectors = ['.card', '.app-icon']
   const nodes = selectors.map(selector => content.querySelector(selector))
   for (const node of nodes) expect(node).not.toBeNull()
+  expect(content.querySelector('.secondary')).toBeNull()
   for (const percent of [12.5, 42, 72, 100]) {
     apply({ ...state, percent })
     expect(content.querySelector('.description')?.textContent).toBe('v1.1.0 · ' + Math.round(percent) + '%')
@@ -49,6 +50,7 @@ it('keeps actual update controls mounted across progress and blocks dismissal du
   }
   apply({ ...state, availableVersion: '1.2.0' })
   expect(content.querySelector('.card')).not.toBe(nodes[0])
+  apply({ ...state, phase: 'available', availableVersion: '1.2.0' })
   content.querySelector<HTMLButtonElement>('.secondary')?.click()
   expect(host.style.display).toBe('none')
   expect(content.querySelector('.card')).toBeNull()

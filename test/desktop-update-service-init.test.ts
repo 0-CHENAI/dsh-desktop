@@ -39,9 +39,14 @@ vi.mock('../src/main/desktop-service/diagnostics', () => ({
   attachDiagnostics: () => { harness.attached += 1 }
 }))
 
+const originalPlatform = process.platform
+
 beforeEach(() => {
   vi.resetModules()
   vi.clearAllMocks()
+  if (originalPlatform !== 'darwin' && originalPlatform !== 'win32') {
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+  }
   harness.packaged = false
   harness.constructed = 0
   harness.attached = 0
@@ -52,6 +57,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true })
   rmSync(harness.appPath, { recursive: true, force: true })
   harness.appPath = ''
   harness.packaged = false

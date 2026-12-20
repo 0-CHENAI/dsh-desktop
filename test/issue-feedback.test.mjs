@@ -56,10 +56,10 @@ describe('issue feedback lifecycle', () => {
     expect(value.issues.addLabels).not.toHaveBeenCalled()
   })
 
-  it('limits the scheduled action to opted-in issues with a 14 + 7 day policy', () => {
+  it('keeps the upstream feedback bot manual-only on this fork while retaining the 14 + 7 day policy', () => {
     const workflow = parse(readFileSync('.github/workflows/issue-feedback.yml', 'utf8'))
     const options = workflow.jobs['follow-up'].steps[0].with
-    expect(workflow.on.schedule).toHaveLength(1)
+    expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch'])
     expect(options['only-issue-labels']).toBe('needs-feedback')
     expect(options['exempt-issue-labels']).toBe('keep-open')
     expect(options['days-before-issue-stale']).toBe(14)

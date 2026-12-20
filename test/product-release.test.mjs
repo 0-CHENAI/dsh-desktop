@@ -133,7 +133,7 @@ describe('generic release product API', () => {
 
   it('uses branded Python installers without weakening download or notification failure gates', () => {
     const output = execFileSync(pythonExecutable, ['-c', String.raw`
-import sys, os, tempfile, types
+import sys, os, tempfile, types, json
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 sys.path.insert(0, '.github/scripts')
@@ -152,6 +152,7 @@ with tempfile.TemporaryDirectory() as work:
         for _, name in names: (root / name.replace('dsh-desktop', 'sample-desktop')).write_bytes(b'fixture')
     for target, count in [('all', 3), ('macos', 2), ('windows', 1)]:
         assert len(build.installer_paths(root, target, 'sample-desktop')) == count
+    (root / 'sample-desktop-windows-x64.runtime.json').write_text(json.dumps(dict(schemaVersion=1, stage='signed', release='1.2.3-test.1', platform='win32', arch='x64', files=[], packages=[])))
     events = []
     api = MagicMock()
     api.upload_file.side_effect = lambda **kw: events.append(('upload', kw['path_in_repo']))
@@ -161,7 +162,8 @@ with tempfile.TemporaryDirectory() as work:
     environment = dict(MODELSCOPE_REPO_ID='example/desktop', MODELSCOPE_TOKEN='fixture', FEISHU_RELEASE_WEBHOOK='fixture', GITHUB_SERVER_URL='https://github.com', GITHUB_REPOSITORY='example/desktop')
     with patch.dict(sys.modules, {'modelscope': types.ModuleType('modelscope'), 'modelscope.hub': types.ModuleType('modelscope.hub'), 'modelscope.hub.api': sdk}), patch.dict(os.environ, environment), patch.object(sys, 'argv', argv), patch.object(build, 'build_test_changes', return_value='fixture commit evidence') as evidence, patch.object(build, 'summarize_test_changes', return_value='fixture summary'), patch.object(build, 'verify_download', side_effect=lambda *a: events.append(('verify', a))) as verify, patch.object(build, 'send_feishu_notification', side_effect=lambda *a, **kw: events.append(('notify', a))) as notify:
         build.main()
-        assert [e[0] for e in events] == ['upload', 'verify', 'upload', 'verify', 'notify']
+        assert [e[0] for e in events] == ['upload', 'verify', 'upload', 'verify', 'upload', 'verify', 'notify']
+        assert events[2][1].endswith('/sample-desktop-windows-x64.runtime.json')
         assert events[0][1].endswith('/sample-desktop-windows-x64-setup.exe')
         assert 'Sample Desktop 1.2.3-test.1' in notify.call_args.args[2]
         assert 'https://github.com/example/desktop/actions/runs/42' in notify.call_args.args[2]

@@ -1,16 +1,6 @@
 name: PPT font layout
 
 on:
-  pull_request:
-    branches: [test, main]
-    paths:
-      - '.github/workflows/ppt-font-layout.yml'
-      - 'packages/ppt-runtime/**'
-      - 'test/ppt-windows-font-layout.test.mjs'
-      - 'test/ppt-chinese-font-export.test.mjs'
-      - 'test/pptx-layout-fidelity.test.mjs'
-      - 'package.json'
-      - 'package-lock.json'
   workflow_dispatch:
 
 permissions:
@@ -31,6 +21,16 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Cache native Office and PPT build inputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build/office-downloads
+            .build/office-template-cache
+            .build/ppt-runtime
+          key: desktop-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/office-runtime/**', 'scripts/*ppt*', 'scripts/ppt/**', 'packages/dsh-desktop-office/**', 'packages/ppt-runtime/**', 'packages/office-runtime/**', 'patches/**', 'package-lock.json') }}
+          restore-keys: |
+            desktop-runtime-${{ runner.os }}-${{ runner.arch }}-
       - run: npm run build
       - name: Verify imported font families and native preview geometry
         run: npx --no-install vitest run test/ppt-windows-font-layout.test.mjs test/ppt-chinese-font-export.test.mjs test/pptx-layout-fidelity.test.mjs

@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, symlink, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { authenticateWebHost, dispatchAppDocument, forwardWebRequest, removeLegacyHostCookies, serveWebDocument } from '../../src/main/shell/window/web-document'
+import { dispatchAppDocument, forwardWebRequest, removeLegacyHostCookies, serveWebDocument } from '../../src/main/shell/window/web-document'
 import { resolveDesktopPaths } from '../../src/main/shell/paths'
 import { desktopErrorState } from '../../src/main/shell/backend/startup-error'
 import { readDesktopHostEvent } from '../../src/main/shell/backend/host-process'
@@ -54,14 +54,6 @@ describe('shell document and paths', () => {
     const safe = await serveWebDocument(new Request('dsh-app://app/assets/safe/ok.js'), frontend)
     expect(safe.status).toBe(200)
     expect(await safe.text()).toBe('public asset')
-  })
-
-  it('keeps only the host cookie name and value', async () => {
-    globalThis.fetch = (async () => new Response(null, {
-      status: 303,
-      headers: { 'set-cookie': 'dsh=token; HttpOnly; Path=/' }
-    })) as typeof fetch
-    await expect(authenticateWebHost('http://127.0.0.1:9/')).resolves.toBe('dsh=token')
   })
 
   it('removes leftover host auth cookies for the hostname and keeps unrelated cookies', async () => {

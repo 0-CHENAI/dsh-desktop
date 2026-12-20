@@ -3,6 +3,14 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { patchPath, projectRoot } from './patch-path'
 
+const settingsController = path.join(
+  projectRoot,
+  'node_modules',
+  '@deepseek-ai',
+  'dsh-api-settings-controller',
+  'lib',
+  'index.js'
+)
 const sessionController = path.join(
   projectRoot,
   'node_modules',
@@ -35,7 +43,7 @@ interface CatalogHelpers {
 }
 
 async function loadHelpers(): Promise<CatalogHelpers> {
-  const client = await readFile(sessionController, 'utf8')
+  const client = await readFile(settingsController, 'utf8')
   const start = client.indexOf('function deriveProviderKeyRef(provider)')
   const end = client.indexOf('async function buildModelCatalog')
 
@@ -259,20 +267,30 @@ describe('usable default model selection', () => {
 })
 
 describe('usable default model patch contract', () => {
-  it('is captured in the session-controller patch and installed bundle', async () => {
-    const [patch, installed] = await Promise.all([
+  it('is captured in the session-controller and settings-controller patches and installed bundles', async () => {
+    const [sessionPatch, sessionInstalled, settingsPatch, settingsInstalled] = await Promise.all([
       readFile(patchPath('@deepseek-ai/dsh-api-session-controller'), 'utf8'),
-      readFile(sessionController, 'utf8')
+      readFile(sessionController, 'utf8'),
+      readFile(patchPath('@deepseek-ai/dsh-api-settings-controller'), 'utf8'),
+      readFile(settingsController, 'utf8')
     ])
 
     for (const marker of [
       'function adoptUsableDefaultSelection(ctx)',
       'function providerHasUsableCredential(ctx, providerId)',
-      'async resolvedAgentOptions()',
+      'async resolvedAgentOptions()'
+    ]) {
+      expect(sessionInstalled).toContain(marker)
+      expect(sessionPatch).toContain(marker)
+    }
+
+    for (const marker of [
+      'function adoptUsableDefaultSelection(ctx)',
+      'function providerHasUsableCredential(ctx, providerId)',
       'routableProviders: adopted.routableProviders'
     ]) {
-      expect(installed).toContain(marker)
-      expect(patch).toContain(marker)
+      expect(settingsInstalled).toContain(marker)
+      expect(settingsPatch).toContain(marker)
     }
   })
 })

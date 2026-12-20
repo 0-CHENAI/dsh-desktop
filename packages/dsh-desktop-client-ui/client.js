@@ -6,7 +6,7 @@ window.__ModuleLoader__.load({
     Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' })
 
     const React = require('react')
-    const { BrandWordmark, FishLogo, MenuItemButton, Tooltip } = require('@deepseek-ai/dsh-client-ui-primitives')
+    const { BrandWordmark, FishLogo, MenuItemButton, Tooltip } = require('@deepseek-ai/dsh-client-ui-primitives/client')
 
 
     // Small presentation-only primitives shared by PPT and native Office templates.
@@ -120,24 +120,12 @@ window.__ModuleLoader__.load({
       }, label)
     }
 
-    function UnreadSessionMenuItem({ sessionId, unread, onUnreadChange, useMenuOpenState, t }) {
-      const [, setMenuOpen] = useMenuOpenState()
-      return React.createElement(MenuItemButton, {
-        onSelect: () => {
-          setMenuOpen(false)
-          onUnreadChange(sessionId, !unread)
-        }
-      }, t(unread ? 'markRead' : 'markUnread'))
-    }
-
     const ACTIONS_NS = 'dsh-desktop-actions'
     const actionMessages = {
       zh: {
         deleteSession: '永久删除会话',
         deleteWarning: '确定删除“{title}”？工作区文件会保留。此操作无法撤销。',
         openFolder: '在文件管理器中打开',
-        markRead: '标为已读',
-        markUnread: '标为未读',
         workspaceUnavailable: '工作区导航不可用',
         directoryUnavailable: '会话工作区目录不可用'
       },
@@ -145,8 +133,6 @@ window.__ModuleLoader__.load({
         deleteSession: 'Delete session permanently',
         deleteWarning: 'Delete “{title}”? Workspace files are kept. This can’t be undone.',
         openFolder: 'Open in file manager',
-        markRead: 'Mark as read',
-        markUnread: 'Mark as unread',
         workspaceUnavailable: 'Workspace navigation is unavailable',
         directoryUnavailable: 'Session workspace directory is unavailable'
       },
@@ -154,8 +140,6 @@ window.__ModuleLoader__.load({
         deleteSession: 'セッションを完全に削除',
         deleteWarning: '「{title}」を削除しますか？ワークスペースのファイルは保持されます。この操作は取り消せません。',
         openFolder: 'ファイルマネージャーで開く',
-        markRead: '既読にする',
-        markUnread: '未読にする',
         workspaceUnavailable: 'ワークスペースのナビゲーションを利用できません',
         directoryUnavailable: 'セッションのワークスペースディレクトリを利用できません'
       },
@@ -163,8 +147,6 @@ window.__ModuleLoader__.load({
         deleteSession: 'Eliminar sesión permanentemente',
         deleteWarning: '¿Eliminar «{title}»? Se conservan los archivos del espacio de trabajo. No se puede deshacer.',
         openFolder: 'Abrir en el administrador de archivos',
-        markRead: 'Marcar como leído',
-        markUnread: 'Marcar como no leído',
         workspaceUnavailable: 'La navegación del espacio de trabajo no está disponible',
         directoryUnavailable: 'El directorio de la sesión no está disponible'
       },
@@ -172,8 +154,6 @@ window.__ModuleLoader__.load({
         deleteSession: 'Supprimer définitivement la session',
         deleteWarning: 'Supprimer « {title} » ? Les fichiers de l’espace de travail sont conservés. Cette action est irréversible.',
         openFolder: 'Ouvrir dans le gestionnaire de fichiers',
-        markRead: 'Marquer comme lu',
-        markUnread: 'Marquer comme non lu',
         workspaceUnavailable: 'La navigation de l’espace de travail est indisponible',
         directoryUnavailable: 'Le dossier de la session est indisponible'
       },
@@ -181,8 +161,6 @@ window.__ModuleLoader__.load({
         deleteSession: 'Sitzung endgültig löschen',
         deleteWarning: '„{title}“ löschen? Die Arbeitsbereichsdateien bleiben erhalten. Dies kann nicht rückgängig gemacht werden.',
         openFolder: 'Im Dateimanager öffnen',
-        markRead: 'Als gelesen markieren',
-        markUnread: 'Als ungelesen markieren',
         workspaceUnavailable: 'Arbeitsbereichsnavigation ist nicht verfügbar',
         directoryUnavailable: 'Das Arbeitsbereichsverzeichnis der Sitzung ist nicht verfügbar'
       },
@@ -190,8 +168,6 @@ window.__ModuleLoader__.load({
         deleteSession: 'Удалить сеанс навсегда',
         deleteWarning: 'Удалить «{title}»? Файлы рабочей области сохранятся. Это действие нельзя отменить.',
         openFolder: 'Открыть в файловом менеджере',
-        markRead: 'Отметить как прочитанное',
-        markUnread: 'Отметить как непрочитанное',
         workspaceUnavailable: 'Навигация по рабочей области недоступна',
         directoryUnavailable: 'Каталог рабочей области сеанса недоступен'
       },
@@ -199,8 +175,6 @@ window.__ModuleLoader__.load({
         deleteSession: 'Excluir sessão permanentemente',
         deleteWarning: 'Excluir “{title}”? Os arquivos do espaço de trabalho serão mantidos. Não é possível desfazer.',
         openFolder: 'Abrir no gerenciador de arquivos',
-        markRead: 'Marcar como lida',
-        markUnread: 'Marcar como não lida',
         workspaceUnavailable: 'A navegação do espaço de trabalho está indisponível',
         directoryUnavailable: 'O diretório da sessão está indisponível'
       }
@@ -354,9 +328,28 @@ window.__ModuleLoader__.load({
       })
     }
 
-    const inject = ['locale', 'slots', 'sessions', 'uiWorkspace', 'configForms', 'sidebarRight', 'sidebarRightTabs']
+    const inject = ['locale', 'slots', 'sessions', 'uiWorkspace', 'configForms', 'sidebarRight', 'sidebarRightTabs', 'theme']
     function apply(ctx) {
       installPluginCardStyles(ctx)
+      // Shared page surfaces and light tooltips: keep the built-in light palette,
+      // lift dark greys together, and route tooltip overrides through the theme
+      // service so light/dark switching stays token-driven without handwritten
+      // body theme-attribute branches. Upstream Tooltip.module.css defines no
+      // border/shadow tokens, so carry that minimal desktop seam here as well.
+      ctx.effect(() => ctx.theme.overrideTokens('dsh-desktop-client-ui', {
+        '--dsw-alias-bg-base': { light: 'var(--dsw-static-neutral-bluish-00)', dark: 'var(--dsw-static-neutral-bluish-900)' },
+        '--dsw-alias-bg-document-preview': { light: 'var(--dsw-static-neutral-bluish-100)', dark: 'var(--dsw-static-neutral-bluish-900)' },
+        '--dsw-alias-bg-layer-1': { light: 'var(--dsw-static-neutral-bluish-00)', dark: 'color-mix(in srgb, var(--dsw-static-neutral-bluish-875), white 2%)' },
+        '--dsw-alias-bg-layer-2': { light: 'var(--dsw-static-neutral-bluish-00)', dark: 'color-mix(in srgb, var(--dsw-static-neutral-bluish-850), white 2%)' },
+        '--dsw-alias-tooltip-bg': { light: 'var(--dsw-static-neutral-bluish-00)', dark: 'var(--dsw-static-neutral-bluish-750)' },
+        '--dsw-alias-tooltip-label': { light: 'var(--dsw-alias-label-primary)', dark: 'var(--dsw-static-neutral-bluish-00)' },
+        '--dsw-alias-tooltip-key-bg': {
+          light: 'color-mix(in srgb, var(--dsw-alias-tooltip-bg), black 8%)',
+          dark: 'color-mix(in srgb, var(--dsw-alias-tooltip-bg), white 18%)'
+        },
+        '--dsh-desktop-tooltip-border': { light: '1px solid var(--dsw-alias-border-l2)', dark: 'none' },
+        '--dsh-desktop-tooltip-shadow': { light: '0 4px 12px rgba(0, 0, 0, 0.12)', dark: 'none' }
+      }))
       installConfiguredLinkClicks(ctx)
       applyRepair(ctx)
       ctx.effect(() => ctx.locale.register(ACTIONS_NS, actionMessages))
@@ -370,6 +363,14 @@ window.__ModuleLoader__.load({
         const style = document.createElement('style')
         style.id = id
         style.textContent = `${templateControlsCss}
+          /* A 20% coat of the current tint leaves 80% of the original backdrop visible. */
+          @media not (prefers-reduced-transparency: reduce) {
+            html[data-platform="darwin"]:not([data-fullscreen]) div:not([data-shortcut-modal]):has(> [data-window-drag] [data-sidebar-toggle]) {
+              /* Neutralize the background only; preserve the colors of icons and badges. */
+              backdrop-filter: grayscale(100%) brightness(1.08);
+              background-color: oklch(from var(--dsw-specific-sidebar-tint) calc(l + (1 - l) * 0.2) 0 0 / 0.2);
+            }
+          }
           /* Match the menu tint over an opaque base so scrolling rows cannot show through. */
           [data-menu-material="translucent"] > [id$="-models"] > [data-menu-group] > [data-menu-group-heading][data-stuck] {
             background: linear-gradient(var(--dsw-menu-surface-fill), var(--dsw-menu-surface-fill)),
@@ -405,6 +406,13 @@ window.__ModuleLoader__.load({
           [data-dsh-preset-search] input[type=search]:focus-visible {
             outline:2px solid var(--dsw-alias-state-business-primary); outline-offset:2px;
             background:var(--dsw-alias-bg-base);
+          }
+          /* Light tooltips share the light page surface, so border and shadow come
+             from the theme service override layer and collapse to none in dark mode.
+             Workbench hints omit data-side. */
+          [role="tooltip"][data-side] {
+            border: var(--dsh-desktop-tooltip-border, none);
+            box-shadow: var(--dsh-desktop-tooltip-shadow, none);
           }
         `
         document.head.appendChild(style)
@@ -448,14 +456,6 @@ window.__ModuleLoader__.load({
             }
           })
         }, OpenSessionFolderMenuItem)
-      )
-      ctx.slots.inject('sidebar.workspaces.session.menu.item', () =>
-        ctx.slots.register({
-          name: 'sidebar.workspaces.session.menu.item',
-          id: 'desktop-unread-session', locale: ACTIONS_NS,
-          inject: () => ({ t: actionText }),
-          order: 350
-        }, UnreadSessionMenuItem)
       )
     }
 

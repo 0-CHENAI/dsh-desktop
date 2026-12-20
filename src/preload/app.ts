@@ -22,6 +22,8 @@ import { mountSafeModeFrame } from './safe-mode-frame'
 import { isSafeModeRenderer } from '../main/shell/mobile-pairing'
 import { installScrollDragRegionRefresh } from './scroll-drag-region-refresh'
 import { preloadProductName } from './product-name'
+import { acceptsGuestKeyboardInput } from './guest-keyboard'
+import { installAppNavigationGuard } from './app-navigation'
 
 const appDocument = location.protocol === `${SCHEME}:` && location.hostname === 'app'
 const webImportDocument = location.protocol === 'file:' && location.pathname.endsWith('/web-import.html')
@@ -46,6 +48,7 @@ if (webImportDocument) {
 
 if (appDocument) {
   contextBridge.exposeInMainWorld('__DSH_PRODUCT_NAME__', preloadProductName(process.argv))
+  installAppNavigationGuard(window)
   markDesktopPlatform(document, process.platform)
   mountWindowFullscreen(document, ipcRenderer)
   if (process.platform === 'darwin') {
@@ -90,7 +93,7 @@ if (appDocument) {
 
 const desktopBridge: {
   protocolVersion: number
-  openMobilePairing?: () => Promise<void>
+  openMobilePairing?: () => Promise<{ ok?: boolean; error?: string } | void>
   getMobileStatus?: () => Promise<{ connected?: boolean }>
   onMobileStatus?: (listener: (status: { connected: boolean }) => void) => () => void
   openRepairAgent?: () => Promise<{ ok?: boolean; error?: string }>
@@ -120,12 +123,7 @@ if (appDocument) {
     closeWindow: revision => ipcRenderer.invoke(DESKTOP_IPC.shortcutsCloseWindow, revision) as Promise<void>,
     subscribe: listener => {
       const handle = (_event: IpcRendererEvent, input: DesktopShortcutInput): void => {
-        if (input.kind === 'iframe' || input.kind === 'webview') {
-          const element = document.activeElement
-          if (!(element instanceof HTMLIFrameElement) || !element.isConnected || input.frameName === ''
-            || element.name !== input.frameName) return
-          if (!element.matches('iframe[data-sidebar-browser-frame], iframe[data-html-preview]')) return
-        }
+        if (!acceptsGuestKeyboardInput(document, input)) return
         listener(input)
       }
       ipcRenderer.on(DESKTOP_IPC.shortcutsInput, handle)
@@ -161,7 +159,7 @@ if (appDocument) {
   desktopBridge.acknowledgeRepairDraft = (sessionId, token) => ipcRenderer.invoke(DESKTOP_IPC.repairDraftAck, sessionId, token) as Promise<{ ok: boolean }>
 }
 if (appDocument && !isSafeModeRenderer(process.argv)) {
-  desktopBridge.openMobilePairing = () => ipcRenderer.invoke(DESKTOP_IPC.mobileOpen) as Promise<void>
+  desktopBridge.openMobilePairing = () => ipcRenderer.invoke(DESKTOP_IPC.mobileOpen) as Promise<{ ok?: boolean; error?: string } | void>
   desktopBridge.getMobileStatus = () => ipcRenderer.invoke(DESKTOP_IPC.mobileStatus) as Promise<{ connected?: boolean }>
   desktopBridge.onMobileStatus = listener => {
     const receive = (_event: IpcRendererEvent, status: unknown): void => {

@@ -63,15 +63,153 @@ describe('safe mode page actions', () => {
   })
 })
 
-describe('safe mode manager', () => {
-  it('disables and re-enables a plugin in the desktop profile, then exits', async () => {
-    const home = join(tmpdir(), `dsh-safe-manager-${Date.now()}`)
+describe('profile maintenance actions', () => {
+  it('accepts exact directory names and all, and bounds untrusted selections', () => {
+    expect(readSafeModeManagerAction('profiles-inspect', {})).toEqual({ type: 'profiles-inspect' })
+    expect(readSafeModeManagerAction('profiles-repair', { profiles: ['Enterprise', 'desktop'] })).toEqual({ type: 'profiles-repair', profiles: ['Enterprise', 'desktop'] })
+    expect(readSafeModeManagerAction('profiles-repair', { all: true })).toEqual({ type: 'profiles-repair', profiles: 'all' })
+    for (const name of ['Enterprise_team', 'safe', 'web-safe-mode', '企业 Profile']) {
+      expect(readSafeModeManagerAction('profiles-repair', { profiles: [name] })).toEqual({ type: 'profiles-repair', profiles: [name] })
+    }
+    for (const profiles of [[], ['../desktop'], ['a/b'], ['a\\b'], ['desktop-safe-mode'], ['node_modules'], ['x'.repeat(256)], ['a', 'a'], Array.from({ length: 201 }, (_, i) => 'p' + i)]) {
+      expect(readSafeModeManagerAction('profiles-repair', { profiles })).toBeUndefined()
+    }
+    expect(readSafeModeManagerAction('profiles-repair', { all: true, profiles: ['desktop'] })).toBeUndefined()
+    expect(readSafeModeManagerAction('profiles-repair', { all: false })).toBeUndefined()
+  })
+
+  it.each(['en', 'zh'] as const)('refreshes reports, validates exact current names and keeps repair errors on page (%s)', async locale => {
+    const home = join(tmpdir(), 'dsh-profile-manager-' + locale + '-' + Date.now())
     temporary.push(home)
     await writeProfile(home, 'desktop', 'example-plugin')
+    const repaired: Array<readonly string[] | 'all'> = []
+    const urls: string[] = []
+    const actions = [
+      { action: 'profiles-inspect', selection: {} },
+      { action: 'profiles-repair', selection: { profiles: ['enterprise'] } },
+      { action: 'profiles-repair', selection: { profiles: ['Enterprise', 'missing'] } },
+      { action: 'profiles-repair', selection: { profiles: ['Enterprise'] } },
+      { action: 'profiles-repair', selection: { all: true } },
+      { action: 'quit', selection: {} }
+    ]
+    let loading = 0
+    await runSafeModeManager({
+      dshHome: home, profile: 'desktop', locale, theme: 'light',
+      show: url => { urls.push(url) },
+      nextAction: async () => {
+        const next = actions.shift()
+        if (!next) throw new Error('unexpected extra action')
+        return next
+      },
+      loadProfiles: async () => {
+        loading += 1
+        return [{ name: 'Enterprise', status: 'ready', detail: 'report-' + loading }, { name: 'desktop-safe-mode', status: 'ignored' }, { name: 'node_modules', status: 'ignored' }]
+      },
+      repairProfiles: async profiles => {
+        repaired.push(profiles)
+        if (profiles === 'all') return { ok: false, notice: 'backend guard refused' }
+        throw new Error('repair unavailable')
+      },
+      quit: () => {}, exitSafeMode: () => {}, isQuitting: () => false
+    })
+    expect(repaired).toEqual([['Enterprise'], 'all'])
+    expect(loading).toBe(6)
+    const models = urls.map(url => JSON.parse(new URL(url).searchParams.get('state') ?? '{}'))
+    expect(models[0].profileMaintenance.reports).toEqual([{ name: 'Enterprise', status: 'ready', detail: 'report-1' }])
+    expect(models[1].profileMaintenance.reports[0].detail).toBe('report-2')
+    expect(models[4].notice).toContain('repair unavailable')
+    expect(models[4].noticeTone).toBe('error')
+    expect(models[5].notice).toBe('backend guard refused')
+  })
+
+  it('keeps nonrepairable inspection reports but rejects their selected repair', async () => {
+    const home = join(tmpdir(), 'dsh-profile-inspection-only-' + Date.now())
+    temporary.push(home)
+    const reports = [
+      { name: 'Enterprise', status: 'ready' },
+      { name: 'linked', status: 'linked', repairable: false },
+      { name: 'busy', status: 'busy', repairable: false },
+      { name: 'invalid', status: 'invalid', repairable: false }
+    ]
+    const actions = [
+      { action: 'profiles-repair', selection: { profiles: ['linked'] } },
+      { action: 'profiles-repair', selection: { profiles: ['Enterprise', 'busy'] } },
+      { action: 'profiles-repair', selection: { profiles: ['invalid'] } },
+      { action: 'quit', selection: {} }
+    ]
+    const repairProfiles = vi.fn()
+    const urls: string[] = []
+    await runSafeModeManager({
+      dshHome: home, profile: 'desktop', locale: 'en', theme: 'light',
+      show: url => { urls.push(url) },
+      nextAction: async () => {
+        const next = actions.shift()
+        if (!next) throw new Error('unexpected extra action')
+        return next
+      },
+      loadProfiles: async () => reports, repairProfiles,
+      quit: () => {}, exitSafeMode: () => {}, isQuitting: () => false
+    })
+    expect(repairProfiles).not.toHaveBeenCalled()
+    const models = urls.map(url => JSON.parse(new URL(url).searchParams.get('state') ?? '{}'))
+    expect(models[0].profileMaintenance.reports).toEqual(reports)
+    expect(models.slice(1).every(model => model.noticeTone === 'error')).toBe(true)
+  })
+
+  it('awaits repair completion before requesting the next action', async () => {
+    const home = join(tmpdir(), 'dsh-profile-serial-' + Date.now())
+    temporary.push(home)
+    let finishRepair: ((result: { ok: boolean; notice: string }) => void) | undefined
+    const pendingRepair = new Promise<{ ok: boolean; notice: string }>(resolve => { finishRepair = resolve })
+    const nextAction = vi.fn()
+      .mockResolvedValueOnce({ action: 'profiles-repair', selection: { profiles: ['Enterprise'] } })
+      .mockResolvedValueOnce({ action: 'quit', selection: {} })
+    const urls: string[] = []
+    const repairProfiles = vi.fn(() => pendingRepair)
+    const running = runSafeModeManager({
+      dshHome: home, profile: 'desktop', locale: 'en', theme: 'light',
+      show: url => { urls.push(url) }, nextAction,
+      loadProfiles: async () => [{ name: 'Enterprise', status: 'ready' }], repairProfiles,
+      quit: () => {}, exitSafeMode: () => {}, isQuitting: () => false
+    })
+    await vi.waitFor(() => expect(repairProfiles).toHaveBeenCalledOnce())
+    expect(nextAction).toHaveBeenCalledTimes(1)
+    finishRepair?.({ ok: true, notice: 'repaired Enterprise' })
+    await running
+    expect(nextAction).toHaveBeenCalledTimes(2)
+    expect(JSON.parse(new URL(urls[1] ?? '').searchParams.get('state') ?? '{}').noticeTone).toBe('success')
+  })
+
+  it('retains a page and refuses repair when inspection fails', async () => {
+    const home = join(tmpdir(), 'dsh-profile-load-failure-' + Date.now())
+    temporary.push(home)
+    const repair = vi.fn()
+    const urls: string[] = []
+    await runSafeModeManager({
+      dshHome: home, profile: 'desktop', locale: 'en', theme: 'light',
+      show: url => { urls.push(url) },
+      nextAction: async () => urls.length === 1
+        ? { action: 'profiles-repair', selection: { all: true } }
+        : { action: 'quit', selection: {} },
+      loadProfiles: async () => { throw new Error('cannot inspect') }, repairProfiles: repair,
+      quit: () => {}, exitSafeMode: () => {}, isQuitting: () => false
+    })
+    expect(repair).not.toHaveBeenCalled()
+    expect(urls).toHaveLength(2)
+    expect(urls[0]).toContain('cannot+inspect')
+    expect(JSON.parse(new URL(urls[0] ?? '').searchParams.get('state') ?? '{}').profileMaintenance.canRepair).toBe(false)
+  })
+})
+
+describe('safe mode manager', () => {
+  it.each(['example-plugin'])('disables and re-enables %s in the desktop profile, then exits', async plugin => {
+    const home = join(tmpdir(), `dsh-safe-manager-${Date.now()}`)
+    temporary.push(home)
+    await writeProfile(home, 'desktop', plugin)
     await writeProfile(home, 'web', 'web-plugin')
     const actions = [
-      { action: 'apply', selection: { plugins: ['example-plugin'] } },
-      { action: 'enable', selection: { plugins: ['example-plugin'] } },
+      { action: 'apply', selection: { plugins: [plugin] } },
+      { action: 'enable', selection: { plugins: [plugin] } },
       { action: 'agent', selection: { prompt: 'repair' } },
       { action: 'restart', selection: {} }
     ]
@@ -97,11 +235,54 @@ describe('safe mode manager', () => {
     expect(urls).toHaveLength(4)
     const first = new URL(urls[0] ?? '').searchParams.get('state')
     const last = new URL(urls[3] ?? '').searchParams.get('state')
-    expect(first).toContain('example-plugin')
+    expect(first).toContain(plugin)
     expect(last).toContain('智能修复代理还没有接上')
     const desktopState = JSON.parse(await readFile(join(home, 'profiles', 'desktop', '.dsh-market', 'state.json'), 'utf8')) as { disabled?: unknown }
     expect(desktopState.disabled).toEqual([])
     await expect(readFile(join(home, 'profiles', 'web', '.dsh-market', 'state.json'), 'utf8')).rejects.toThrow()
+  })
+
+  it('turns off Computer Use in the normal profile and does not list it again', async () => {
+    const home = join(tmpdir(), `dsh-safe-cua-${Date.now()}`)
+    temporary.push(home)
+    const directory = join(home, 'profiles', 'desktop')
+    await mkdir(directory, { recursive: true })
+    const manifest = JSON.stringify({ dsh: { profile: { bundles: [] } } })
+    await writeFile(join(directory, 'package.json'), manifest)
+    await writeFile(join(directory, 'cordis.patch.yml'), [
+      '- id: ui-cua',
+      "  name: '@deepseek-ai/dsh-cua'",
+      '  config:',
+      '    enabled: true',
+      '    note: stay'
+    ].join('\n') + '\n')
+    const urls: string[] = []
+    await runSafeModeManager({
+      dshHome: home,
+      profile: DESKTOP_PROFILE,
+      locale: 'zh',
+      theme: 'light',
+      show: url => { urls.push(url) },
+      nextAction: async () => urls.length === 1
+        ? { action: 'apply', selection: { plugins: ['@deepseek-ai/dsh-cua'] } }
+        : { action: 'quit', selection: {} },
+      quit: () => {},
+      exitSafeMode: () => {},
+      isQuitting: () => false
+    })
+    const first = JSON.parse(new URL(urls[0] ?? '').searchParams.get('state') ?? '{}') as { pluginItems?: { displayName?: string }[] }
+    expect(first.pluginItems?.map(plugin => plugin.displayName)).toContain('自动电脑操作')
+    const second = new URL(urls[1] ?? '').searchParams.get('state') ?? ''
+    expect(second).not.toContain('自动电脑操作')
+    expect(await readFile(join(directory, 'cordis.patch.yml'), 'utf8')).toBe([
+      '- id: ui-cua',
+      "  name: '@deepseek-ai/dsh-cua'",
+      '  config:',
+      '    enabled: false',
+      '    note: stay'
+    ].join('\n') + '\n')
+    expect(await readFile(join(directory, 'package.json'), 'utf8')).toBe(manifest)
+    expect(await readFile(join(directory, 'package.json'), 'utf8')).not.toContain('@deepseek-ai/dsh-cua-bundle')
   })
 
   it('steps aside after the repair agent opens and stays when it fails', async () => {

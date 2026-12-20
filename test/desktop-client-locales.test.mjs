@@ -29,11 +29,12 @@ it('uses Harness locale for every desktop client action and keeps registrations 
       createElement: (type, props, ...children) => ({ type, props, children }),
       useState: (initial) => [initial, vi.fn()]
     }
-    if (id === '@deepseek-ai/dsh-client-ui-primitives') return { MenuItemButton: 'menu-item' }
+    if (id === '@deepseek-ai/dsh-client-ui-primitives/client') return { MenuItemButton: 'menu-item' }
     throw new Error(id)
   })
   plugin.apply({
     effect: (setup) => { const dispose = setup(); if (dispose) effects.push(dispose) },
+    theme: { overrideTokens: () => () => undefined },
     locale: {
       register: (ns, messages) => { dictionaries.set(ns, messages); return () => dictionaries.delete(ns) },
       bind: (ns) => (key, params = {}) => {
@@ -68,8 +69,7 @@ it('uses Harness locale for every desktop client action and keeps registrations 
   expect(confirm).toHaveBeenCalledWith(expect.not.stringContaining('{title}'))
   active = 'fr'
   expect(deletion.component(sessionProps).children).toContain('Supprimer définitivement la session')
-  const unread = registrations.find(item => item.config.id === 'desktop-unread-session')
-  expect(unread.component({ ...unread.config.inject(), unread: false, useMenuOpenState: () => [true, vi.fn()] }).children).toContain('Marquer comme non lu')
+  expect(registrations.some(item => item.config.id === 'desktop-unread-session')).toBe(false)
   for (const dispose of effects) dispose()
   expect(dictionaries.size).toBe(0)
 })

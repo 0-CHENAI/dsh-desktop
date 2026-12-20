@@ -1,4 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { SessionProjectionRegistry } from '@deepseek-ai/dsh-session-projection'
 import { SystemPrompt, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import * as Persona from '@deepseek-ai/dsh-persona'
 import { expect, it } from 'vitest'
@@ -10,9 +13,12 @@ it('retains legacy deployment persona settings while preferring the explicit new
     [{ persona: 'Old', personaPrefix: '' }, '']
   ]) {
     const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
     const fiber = await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false, ...config })
     try { expect(renderPrompt(await ctx.systemPrompt.assemble({}))).toBe(expected) }
-    finally { await fiber.dispose() }
+    finally { await ctx.fiber.dispose(); await fiber.dispose() }
   }
 })
 

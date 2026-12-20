@@ -5,7 +5,6 @@ import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { parse } from 'yaml'
-
 const VALID_PLATFORMS = new Set(['windows', 'macos', 'all'])
 
 function normalizePlatform(platform = 'windows') {

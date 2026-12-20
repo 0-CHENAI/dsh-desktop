@@ -189,6 +189,7 @@ describe('splash loader animation', () => {
         'dsh-client-ui-primitives',
         'lib',
         'types',
+        'client',
         'FishLogo.d.ts'
       ),
       'utf8'
@@ -254,6 +255,7 @@ describe('splash loader animation', () => {
         'dsh-client-ui-primitives',
         'lib',
         'types',
+        'client',
         'FishLogo.d.ts'
       ),
       'utf8'
