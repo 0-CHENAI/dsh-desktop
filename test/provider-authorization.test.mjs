@@ -146,7 +146,7 @@ it('requires a commit even when the flow resolves normally', async () => {
   expect((await request()).value[0].configured).toBe(false)
 })
 it('uses authorization records for default-model eligibility even when an optional named key is absent', async () => {
-  const source = await readFile(new URL('../node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js', import.meta.url), 'utf8')
+  const source = await readFile(new URL('../node_modules/@deepseek-ai/dsh-api-settings-controller/lib/index.js', import.meta.url), 'utf8')
   const helpers = new Function(source.slice(source.indexOf('function deriveProviderKeyRef('), source.indexOf('async function buildModelCatalog')) + '; return { providerHasUsableCredential };')()
   let configured = false, named
   const credentials = { describeRecord: async () => ({ configured }), describe: async () => ({ configured: false }) }

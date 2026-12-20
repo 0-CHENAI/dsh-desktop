@@ -1,16 +1,16 @@
 import { expect, it } from 'vitest'
 import { temporaryDesktopHost } from './helpers/desktop-host'
 
-it('boots the full desktop profile and serves authenticated PPT RPC with Harness 0.2.2', async () => {
+it('boots the full desktop profile and serves authenticated PPT RPC with Harness 0.3.0-rc.2', async () => {
   const runtime = await temporaryDesktopHost()
   try {
     const ready = await runtime.host.start()
     const url = new URL(ready.url)
     expect(url.hostname).toBe('127.0.0.1')
-    const exchange = await fetch(url, { redirect: 'manual' })
-    expect(exchange.status).toBe(303)
-    const cookie = exchange.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+    expect((await fetch(url, { redirect: 'manual' })).status).toBe(401)
+    const cookie = await runtime.host.readyCookie()
     expect(cookie).not.toBe('')
+    expect((await fetch(url, { headers: { cookie }, redirect: 'manual' })).status).toBe(200)
     const endpoint = new URL('/dsh-ppt/state', url)
     expect((await fetch(endpoint, { method: 'POST' })).status).toBe(401)
     const response = await fetch(endpoint, {

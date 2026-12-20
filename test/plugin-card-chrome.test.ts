@@ -73,12 +73,13 @@ async function installStyles(): Promise<{ sheets: FakeStyle[]; css: string }> {
   })
   const plugin = definition!.factory((id) => {
     if (id === 'react') return { createElement: () => null, useEffect: () => undefined }
-    if (id === '@deepseek-ai/dsh-client-ui-primitives') {
+    if (id === '@deepseek-ai/dsh-client-ui-primitives' || id === '@deepseek-ai/dsh-client-ui-primitives/client') {
       return { BrandWordmark: () => null, FishLogo: () => null }
     }
     throw new Error(`unexpected require: ${id}`)
   })
   plugin.apply({
+    theme: { overrideTokens: () => () => undefined },
     slots: { inject: () => undefined, register: () => () => undefined },
     locale: { register: () => undefined, bind: () => (key: string) => key },
     effect: (fn: () => unknown) => {

@@ -4,6 +4,8 @@
 patches/*.patch whitespace=-space-before-tab,-blank-at-eol
 artifacts/harness-020-migration/deltas/*.patch whitespace=-space-before-tab,-blank-at-eol
 artifacts/harness-rc2-migration/deltas/*.patch whitespace=-space-before-tab,-blank-at-eol
+# Keep Job runner patch context consistent with the registry package on Windows.
+patches/@deepseek-ai+dsh-subprocess-local+*.patch text eol=lf
 
 # Preserve pinned third-party inputs byte-for-byte, including upstream whitespace.
 packages/ppt-runtime/upstream/** -whitespace

@@ -294,7 +294,9 @@ export function buildSystemRepairPrompt(options: {
       : `Current environment: ${normal ? 'normal application (not Safe Mode)' : 'Safe Mode (normal startup has not been verified)'}.`,
     `${options.platform} (${options.arch}); Node.js ${options.nodeVersion}; DSH Desktop ${options.desktopVersion}`,
     zh ? `Harness 数据目录（当前会话的工作区）：\`${home}\`` : `Harness home (this session's workspace): \`${home}\``,
-    `${zh ? '正常 Profile' : 'Normal profile'}: \`${join(home, 'profiles', 'web')}\``,
+    `${zh ? '默认桌面 Profile' : 'Default desktop profile'}: \`${join(home, 'profiles', 'desktop')}\``,
+    zh ? `全部 Profile 根目录：\`${join(home, 'profiles')}\`。还可能存在 web、Enterprise 和自定义 Profile，请先检查目录，不要只维修默认目录。`
+      : `All Profiles root: \`${join(home, 'profiles')}\`. Other web, Enterprise and custom Profiles may exist; inspect the directory before choosing repair targets.`,
     `${zh ? '安全模式 Profile' : 'Safe Mode profile'}: \`${join(home, 'profiles', 'desktop-safe-mode')}\``,
     `${zh ? '全局设置' : 'Global settings'}: \`${join(home, 'settings.yaml')}\``,
     `${zh ? '会话日志' : 'Session logs'}: \`${join(home, 'sessions')}\``,
@@ -573,7 +575,7 @@ export class RepairAgentService {
       if (!this.options.harnessUrl()) {
         if ((this.options.environment?.() ?? 'safe') === 'safe') await this.options.ensureHarnessReady()
       }
-      modelCatalog = await this.invokeHarness('session/modelCatalog', {})
+      modelCatalog = await this.invokeHarness('models/catalog', {})
     } catch (err) {
       return {
         ok: false,
@@ -648,7 +650,7 @@ export class RepairAgentService {
   private async selectDefaultModel(sessionId: string): Promise<void> {
     let modelCatalog: any
     try {
-      modelCatalog = await this.invokeHarness('session/modelCatalog', {})
+      modelCatalog = await this.invokeHarness('models/catalog', {})
     } catch (err) {
       console.warn('[repair-agent] could not load model catalog', err)
       return

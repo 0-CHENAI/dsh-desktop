@@ -36,6 +36,8 @@ import {
   type VersionIndexRequest
 } from './version-catalog'
 import { macOSUpdateSupport } from './macos-update-support'
+import { UpdateHttpExecutor } from './http-executor'
+import { setUpdateHttpExecutor } from './upstream-api'
 
 const { autoUpdater } = electronUpdater
 
@@ -490,6 +492,9 @@ export function stopUpdateManager(): void {
 }
 
 function configureUpdater(): void {
+  setUpdateHttpExecutor(autoUpdater, new UpdateHttpExecutor(undefined, (authInfo, callback) => {
+    autoUpdater.emit('login', authInfo, callback)
+  }))
   // The download is ours to start: an update the user skipped should not be
   // fetched at all, and update-available is the only place that is known.
   autoUpdater.autoDownload = false

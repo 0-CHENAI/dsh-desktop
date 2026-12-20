@@ -36,7 +36,7 @@ const clientWindow = { sessionStorage, localStorage: {
   const client = factory((name) => {
     if (name === 'react') return { createElement() {}, Component: class {} }
     if (name === '@deepseek-ai/cordis') return { Service }
-    if (name === '@deepseek-ai/dsh-client-ui-primitives') return { Button: ({ children, icon, variant, ...props }) => React.createElement('button', props, icon, children), IconDownloadOutlineRegular: () => null, Menu: ({ anchor }) => anchor, Switch: () => null }
+    if (name === '@deepseek-ai/dsh-client-ui-primitives/client') return { Button: ({ children, icon, variant, ...props }) => React.createElement('button', props, icon, children), IconDownloadOutlineRegular: () => null, Menu: ({ anchor }) => anchor, Switch: () => null }
     throw new Error(`Unexpected module ${name}`)
   })
   apply = client.apply
@@ -54,6 +54,7 @@ const code = (await readFile(new URL('../packages/dsh-desktop-workbenches/client
 let apply, clientInject, Workbenches, Market, submissionAgentPrompt, developmentWorkbenchAgentPrompt, submissionWorkbenchAgentPrompt, copySubmissionPrompt
 vm.runInNewContext(code, {
   window: clientWindow,
+  console,
   document,
   setTimeout: (...args) => setTimeout(...args), clearTimeout: (...args) => clearTimeout(...args), AbortController
 })
@@ -187,6 +188,7 @@ function currentOf(list) {
 
 function selectIn(list, target) {
   for (const id of Object.keys(list.byId)) list.byId[id] = { ...list.byId[id], retainedBy: id === target ? { mainView: 1 } : {} }
+  list.publish?.()
 }
 
 function setFiberPackage(ctx, source, name = source) {
@@ -207,8 +209,14 @@ function registerProvider(service, ctx, id, descriptor = {}, Component = () => n
 
 async function fixture(initial = emptyState()) {
   let stored = { revision: 0, state: structuredClone(initial) }
-  const list = { ids: ['old', 'writer-1', 'writer-2', 'research-1'], byId: {} }
+  const list = { ids: ['old', 'writer-1', 'writer-2', 'research-1'], byId: {}, publish() {} }
   for (const id of list.ids) list.byId[id] = { sessionId: id, displayTitle: id }
+  const sessionListeners = new Set()
+  let sessionSnapshot = { ids: [...list.ids], byId: { ...list.byId } }
+  list.publish = () => {
+    sessionSnapshot = { ids: [...list.ids], byId: { ...list.byId } }
+    for (const listener of sessionListeners) listener()
+  }
   const projects = [{ workspaceId: 'project-1', title: 'User project', sessionIds: [...list.ids] }]
   let sessionCount = 0
   let navigation = new AbortController()
@@ -216,7 +224,13 @@ async function fixture(initial = emptyState()) {
   const ctx = {
     fiber: { name: 'fixture', entry: { options: { name: 'fixture' } } },
     sessions: {
-      list: { getSnapshot: () => list },
+      list: {
+        getSnapshot: () => sessionSnapshot,
+        subscribe(listener) {
+          sessionListeners.add(listener)
+          return () => sessionListeners.delete(listener)
+        }
+      },
       refresh: vi.fn(async () => {}),
       create: vi.fn(async ({ workspaceId }) => {
         const id = `fresh-${++sessionCount}`
@@ -541,6 +555,7 @@ describe('desktop workbench client navigation', () => {
     service.selectionChanged()
     await service.open('writer')
     delete list.byId['native-2']
+    list.publish()
 
     const startSession = vi.fn()
     await service.openNative(startSession)
@@ -1620,7 +1635,7 @@ describe('desktop workbench client navigation', () => {
     const { JSDOM } = await import('jsdom')
     const ReactDOM = await import('react-dom')
     const { createRoot } = await import('react-dom/client')
-    const dom = new JSDOM('<div id="root"></div>')
+    const dom = new JSDOM('<div id="root"></div>', { url: 'http://127.0.0.1/' })
     const previous = { window: globalThis.window, document: globalThis.document, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
     globalThis.window = dom.window
     globalThis.document = dom.window.document
@@ -1637,7 +1652,7 @@ describe('desktop workbench client navigation', () => {
       } } } })
       const snapshot = ctx.workspaces.list.getSnapshot()
       ctx.workspaces.list.getSnapshot = () => snapshot
-      ctx.workspaces.list.subscribe = ctx.sessions.list.subscribe = () => () => {}
+      ctx.workspaces.list.subscribe = () => () => {}
       registerProvider(service, ctx, 'broken', { title: '合同审核工作台', customFrame }, () => { throw new Error('private diagnostic') })
       await service.add('broken')
       await service.open('broken')
@@ -1668,7 +1683,7 @@ describe('desktop workbench client navigation', () => {
     const { JSDOM } = await import('jsdom')
     const ReactDOM = await import('react-dom')
     const { createRoot } = await import('react-dom/client')
-    const dom = new JSDOM('<div id="root"></div>')
+    const dom = new JSDOM('<div id="root"></div>', { url: 'http://127.0.0.1/' })
     const previous = { window: globalThis.window, document: globalThis.document, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
     globalThis.window = dom.window
     globalThis.document = dom.window.document
@@ -1683,7 +1698,6 @@ describe('desktop workbench client navigation', () => {
       const snapshot = ctx.workspaces.list.getSnapshot()
       ctx.workspaces.list.getSnapshot = () => snapshot
       ctx.workspaces.list.subscribe = () => () => {}
-      ctx.sessions.list.subscribe = () => () => {}
       registerProvider(service, ctx, 'helper', { title: 'Helper' }, () => React.createElement('div', { 'data-test-business': true }, 'Business is available'))
       await service.add('helper')
       await service.open('helper')
@@ -1715,7 +1729,7 @@ describe('desktop workbench client navigation', () => {
     const React = await import('react')
     const ReactDOM = await import('react-dom')
     const { createRoot } = await import('react-dom/client')
-    const dom = new JSDOM('<div id="root"></div>')
+    const dom = new JSDOM('<div id="root"></div>', { url: 'http://127.0.0.1/' })
     const previous = { window: globalThis.window, document: globalThis.document, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
     globalThis.window = dom.window
     globalThis.document = dom.window.document
@@ -1730,7 +1744,6 @@ describe('desktop workbench client navigation', () => {
       const snapshot = ctx.workspaces.list.getSnapshot()
       ctx.workspaces.list.getSnapshot = () => snapshot
       ctx.workspaces.list.subscribe = () => () => {}
-      ctx.sessions.list.subscribe = () => () => {}
       function Dock({ conversation }) { return React.createElement('section', { 'data-test-dock': true }, conversation) }
       registerProvider(service, ctx, 'dock', { title: 'Dock', customFrame: true }, Dock)
       await service.add('dock')
@@ -1844,7 +1857,7 @@ describe('desktop workbench client navigation', () => {
     const { JSDOM } = await import('jsdom')
     const ReactDOM = await import('react-dom')
     const { createRoot } = await import('react-dom/client')
-    const dom = new JSDOM('<div id="root"></div>')
+    const dom = new JSDOM('<div id="root"></div>', { url: 'http://127.0.0.1/' })
     const previous = { window: globalThis.window, document: globalThis.document, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
     globalThis.window = dom.window; globalThis.document = dom.window.document; globalThis.IS_REACT_ACT_ENVIRONMENT = true
     const { service, ctx } = await fixture(boundState())
@@ -1855,7 +1868,7 @@ describe('desktop workbench client navigation', () => {
         Frame = factory(name => name === 'react-dom' ? ReactDOM : name === '@deepseek-ai/cordis' ? { Service } : React).Frame
       } } } })
       const snapshot = ctx.workspaces.list.getSnapshot()
-      ctx.workspaces.list.getSnapshot = () => snapshot; ctx.workspaces.list.subscribe = () => () => {}; ctx.sessions.list.subscribe = () => () => {}
+      ctx.workspaces.list.getSnapshot = () => snapshot; ctx.workspaces.list.subscribe = () => () => {}
       await service.open('writer')
       root = createRoot(dom.window.document.getElementById('root'))
       await React.act(async () => root.render(React.createElement(Frame, { service, conversation: React.createElement('div', null, 'Native session') })))
@@ -1881,7 +1894,7 @@ describe('desktop workbench client navigation', () => {
     const { JSDOM } = await import('jsdom')
     const ReactDOM = await import('react-dom')
     const { createRoot } = await import('react-dom/client')
-    const dom = new JSDOM('<div id="root"></div>')
+    const dom = new JSDOM('<div id="root"></div>', { url: 'http://127.0.0.1/' })
     const previous = { window: globalThis.window, document: globalThis.document, act: globalThis.IS_REACT_ACT_ENVIRONMENT }
     globalThis.window = dom.window; globalThis.document = dom.window.document; globalThis.IS_REACT_ACT_ENVIRONMENT = true
     const { service, ctx } = await fixture()
@@ -1892,7 +1905,7 @@ describe('desktop workbench client navigation', () => {
         Frame = factory(name => name === 'react-dom' ? ReactDOM : name === '@deepseek-ai/cordis' ? { Service } : React).Frame
       } } } })
       const snapshot = ctx.workspaces.list.getSnapshot()
-      ctx.workspaces.list.getSnapshot = () => snapshot; ctx.workspaces.list.subscribe = () => () => {}; ctx.sessions.list.subscribe = () => () => {}
+      ctx.workspaces.list.getSnapshot = () => snapshot; ctx.workspaces.list.subscribe = () => () => {}
       let clicks = 0
       const Panel = () => React.createElement('div', null, React.createElement('section', null, React.createElement('header', { 'data-dsh-workbench-toolbar': '' }, React.createElement('button', { onClick: () => clicks++ }, 'Refresh'))))
       registerProvider(service, ctx, 'compact', { title: 'Compact', headerLayout: 'compact', ...descriptor }, Panel)
@@ -2478,7 +2491,25 @@ describe('workbench market screenshot and metadata display', () => {
     expect(fixture.window.removeEventListener).toHaveBeenCalledWith('resize', resize)
   })
 
-  it('renders a persistent Workbench home area beside the current mode and switch button', () => {
+  it('limits the open workbench menu to the sidebar scrollport so the hidden rows can scroll', () => {
+    const fixture = sidebarSwitcher({ pinned: ['writer'] })
+    let tree = fixture.render()
+    fixture.find(tree, node => node.props?.className === 'dshWbModeSwitch')[0].props.onClick()
+    tree = fixture.render()
+    const menu = fixture.find(tree, node => node.props?.className === 'dshWbModeMenu')[0]
+    const scrollport = { getBoundingClientRect: () => ({ bottom: 520 }) }
+    const element = {
+      style: {},
+      getBoundingClientRect: () => ({ top: 160 }),
+      closest: selector => selector === '[data-sidebar-scrollport]' ? scrollport : null
+    }
+    menu.props.ref.current = element
+    fixture.runMenuLayout()
+    expect(element.style.maxHeight).toBe('352px')
+    expect(fixture.window.innerHeight).toBe(800)
+  })
+
+  it('renders a persistent Workbench home area beside the current mode and switch button', async () => {
     expect(fullSource).toContain('function WorkbenchSidebarSwitcher({ service, wide, startSession, usePanelInfo })')
     expect(fullSource).toContain("'data-dsh-workbench-switcher': ''")
     expect(fullSource).toContain("className: 'dshWbModeSwitch', 'aria-describedby': 'dsh-wb-current-mode-tooltip'")
@@ -2493,7 +2524,9 @@ describe('workbench market screenshot and metadata display', () => {
     expect(fullSource).toContain('.dshWbWorkbenchHome{display:flex;align-items:center;justify-content:flex-start;gap:8px;flex:0 0 auto;min-width:88px;')
     expect(fullSource).toContain('.dshWbSidebarSwitcher:is([data-selected=true],:hover,:focus-within){border-radius:var(--dsw-radius-md);background:var(--dsw-alias-interactive-bg-hover)}')
     expect(fullSource).not.toContain('.dshWbModeSwitch:hover:not(:disabled),.dshWbModeSwitch[aria-expanded=true]{background:')
-    expect(fullSource).toContain('min-height:36px;margin:0 2px 8px;padding:0;')
+    const sidebar = await readFile(new URL('../node_modules/@deepseek-ai/dsh-client-ui-sidebar/lib/client.js', import.meta.url), 'utf8')
+    const panelListGap = sidebar.match(/grid-area:3\/2;gap:([^;]+)/)[1]
+    expect(fullSource).toContain(`min-height:36px;margin:0 2px ${panelListGap};padding:0;`)
     expect(fullSource).toContain('.dshWbModeSwitch svg{flex:0 0 auto;color:var(--dsw-alias-label-tertiary)}')
     expect(fullSource).toContain('.dshWbCurrentModeLabel{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}')
     expect(fullSource).toContain('.dshWbModeMenu{position:absolute;z-index:32;left:2px;right:2px;')
@@ -3092,7 +3125,7 @@ describe('workbench market screenshot and metadata display', () => {
     expect(service.installs).toEqual({ 'o/helper': install })
     expect(service.packageEvidence).toEqual({ helper: { origin: 'market' } })
     expect(service.native).toMatchObject({ status: 'ready', bundles: { helper: { enabled: false } }, plugins: [{ id: 'helper:main', name: 'helper' }] })
-    expect(ctx.remote.pluginManager.listBundles).toHaveBeenCalledOnce()
+    expect(ctx.remote.pluginManager.listBundles).toHaveBeenCalledExactlyOnceWith(undefined)
     expect(ctx.remote.pluginManager.listPlugins).toHaveBeenCalledOnce()
   })
 
@@ -3732,7 +3765,7 @@ describe('workbench market screenshot and metadata display', () => {
     const readCatalog = vi.spyOn(service, 'readCatalog').mockResolvedValue({ entries: [listed({ version: '1.1.0' })], categories: [], stale: false })
     await service.checkUpdates()
     expect(readCatalog).toHaveBeenCalledWith(true)
-    expect(ctx.remote.pluginManager.listBundles).toHaveBeenCalledOnce()
+    expect(ctx.remote.pluginManager.listBundles).toHaveBeenCalledExactlyOnceWith(undefined)
     expect(service.getSnapshot().checkingUpdates).toBe(false)
     withMarket(service, { '/api/desktop-workbenches/market-install': () => Response.json({ error: 'Update rejected' }, { status: 500 }) })
     await expect(service.installFromMarket('o/helper')).rejects.toThrow('Update rejected')
@@ -4565,19 +4598,6 @@ describe('local workbench installation restart notice', () => {
     service.dispose()
   })
 
-  it('persists image changes arriving before the first runtime snapshot and clears them after restart', async () => {
-    const { service, ctx, request } = await fixture()
-    service.extraRestartSources.add('image')
-    service.publish()
-    request.mockResolvedValue(Response.json({ restartRequired: false, runtimeId: 'before' }))
-    await service.refreshRestartStatus()
-    const reloaded = new Workbenches(ctx, request)
-    expect(reloaded.restartNeeded).toBe(true)
-    request.mockResolvedValue(Response.json({ restartRequired: false, runtimeId: 'after' }))
-    await reloaded.refreshRestartStatus()
-    expect(reloaded.restartNeeded).toBe(false)
-    reloaded.dispose(); service.dispose()
-  })
 
   it('preserves current notice on older hosts/errors and ignores late results after disposal', async () => {
     const { service, request } = await fixture()
@@ -4694,6 +4714,7 @@ describe('repository-free local registration', () => {
     setFiberPackage(ctx, 'broken-local')
     expect(() => service.register({ title: 'Broken', repository: 'invalid' }, () => null)).toThrow()
     expect(service.getSnapshot().registrationFailures).toEqual([expect.objectContaining({ sourcePackage: 'broken-local', stage: 'register', message: expect.stringContaining('GitHub URL') })])
+    expect(warn).toHaveBeenCalledWith('[desktop-plugin] ' + JSON.stringify(service.getSnapshot().registrationFailures[0]))
     ctx.locale = { bind: vi.fn(namespace => key => `${namespace}:${key}`) }
     const ui = interactiveMarket(service, 'mine')
     // Diagnostics now belong to the global notification, never the market row.

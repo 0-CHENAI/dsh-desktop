@@ -8,9 +8,9 @@ it('creates a default-preset session in recovery with optional Office/PPT absent
   try {
     const ready = await runtime.host.start()
     const url = new URL(ready.url)
-    const login = await fetch(url, { redirect: 'manual' })
-    expect(login.status).toBe(303)
-    const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+    expect((await fetch(url, { redirect: 'manual' })).status).toBe(401)
+    const cookie = await runtime.host.readyCookie()
+    expect((await fetch(url, { headers: { cookie }, redirect: 'manual' })).status).toBe(200)
     const graph = JSON.stringify(ready.injections)
     expect(graph).toContain('@deepseek-ai/dsh-client-modules')
     expect(graph).not.toContain('dsh-ppt-composer')

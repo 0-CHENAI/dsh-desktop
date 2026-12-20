@@ -1,0 +1,109 @@
+diff --git a/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/index.js b/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/index.js
+index 7c3bd08..fa16408 100644
+--- a/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-api-settings-controller/lib/index.js
+@@ -258,8 +258,85 @@ var __esDecorate$1 = function(ctor, descriptorIn, decorators, contextIn, initial
+ * @param ctx - Host context carrying the live LLM registry.
+ * @returns successful non-empty provider groups and isolated provider failures.
+ */
+-async function buildModelCatalog(ctx) {
+-	const defaultSelection = ctx.agentDefaultModel.currentSelection();
++function deriveProviderKeyRef(provider) {
++	return `${provider.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_API_KEY`;
++}
++/** Walk a settings object by path segments; missing hops yield `undefined`. */
++function settingsPathValue(root, path) {
++	let current = root;
++	for (const segment of path) {
++		if (current === null || typeof current !== "object") return void 0;
++		current = current[segment];
++	}
++	return current;
++}
++function namedProviderKeyRef(ctx, providerId) {
++	const declared = ctx.llm.listConfigurableProviders().find((entry) => entry.provider === providerId);
++	const settings = ctx.get("settings");
++	if (declared !== void 0 && settings !== void 0) {
++		const namespace = settings.describe().find((entry) => entry.ns === declared.settingsNs);
++		const profile = settingsPathValue(namespace?.value, declared.settingsPath);
++		if (profile !== null && typeof profile === "object" && typeof profile.apiKeyEnv === "string" && profile.apiKeyEnv.length > 0) return profile.apiKeyEnv;
++	}
++	if (providerId === "deepseek-official") return "DEEPSEEK_API_KEY";
++	return void 0;
++}
++async function providerHasUsableCredential(ctx, providerId) {
++	const entry = ctx.llm.listConfigurableProviders().find((item) => item.provider === providerId);
++	const credentials = ctx.get("credentials");
++	if (credentials === void 0) return entry?.authFlow === void 0;
++	const named = namedProviderKeyRef(ctx, providerId);
++	try {
++		if (named !== void 0 && (await credentials.describe(named)).configured === true) return true;
++		if (entry?.authFlow !== void 0) {
++			if (ctx.get("authorization")?.describe(entry.authFlow) === void 0) return false;
++			return (await credentials.describeRecord(entry.authFlow)).configured === true;
++		}
++		return named === void 0;
++	} catch { return false; }
++}
++async function listUsableProviderIds(ctx) {
++	const usableIds = [];
++	for (const provider of ctx.llm.listProviders()) {
++		if (await providerHasUsableCredential(ctx, provider.id)) usableIds.push(provider.id);
++	}
++	return usableIds;
++}
++async function pickUsableDefaultSelection(ctx, wanted, usableIds) {
++	const pick = async (providerId) => {
++		try {
++			const models = await ctx.llm.listModels(providerId);
++			if (models.length === 0) return void 0;
++			if (providerId === wanted.provider && models.some((model) => model.id === wanted.model)) return { ...wanted };
++			return { provider: providerId, model: models[0].id };
++		} catch { return void 0; }
++	};
++	if (usableIds.includes(wanted.provider)) {
++		const kept = await pick(wanted.provider);
++		if (kept !== void 0) return kept;
++	}
++	for (const providerId of usableIds) {
++		const next = await pick(providerId);
++		if (next !== void 0) return next;
++	}
++	return void 0;
++}
++async function adoptUsableDefaultSelection(ctx) {
++	const wanted = ctx.agentDefaultModel?.currentSelection?.() ?? { provider: "deepseek-official", model: "deepseek-flash" };
++	const usableIds = await listUsableProviderIds(ctx);
++	const resolved = await pickUsableDefaultSelection(ctx, wanted, usableIds);
++	if (resolved !== void 0 && (resolved.provider !== wanted.provider || resolved.model !== wanted.model)) {
++		try {
++			await ctx.agentDefaultModel.saveSelection(resolved);
++		} catch (error) {
++			if (ctx.logger !== void 0) ctx.logger.warn(`usable default ${resolved.provider}/${resolved.model} was not saved: ${String(error)}`);
++		}
++	}
++	return { selection: resolved ?? wanted, routableProviders: usableIds };
++}
++async function buildModelCatalog(ctx, defaultSelection) {
++	const adopted = defaultSelection === void 0 ? await adoptUsableDefaultSelection(ctx) : { selection: defaultSelection, routableProviders: await listUsableProviderIds(ctx) };
++	defaultSelection = adopted.selection;
+ 	const providers = ctx.llm.listProviders();
+ 	const catalog = await Promise.all(providers.map(async (provider) => {
+ 		try {
+@@ -305,7 +382,7 @@ async function buildModelCatalog(ctx) {
+ 	const groups = catalog.flatMap((item) => item.kind === "group" ? [item.group] : []).filter((group) => group.models.length > 0);
+ 	return {
+ 		default: { ...defaultSelection },
+-		routableProviders: groups.map((group) => group.id),
++		routableProviders: adopted.routableProviders.filter((id) => groups.some((group) => group.id === id)),
+ 		groups,
+ 		failures: catalog.flatMap((item) => item.kind === "failure" ? [item.failure] : [])
+ 	};
+@@ -327,6 +404,7 @@ async function hasProviderApiKey(ctx) {
+ 		if (typeof profile !== "object" || profile === null) continue;
+ 		const ref = Reflect.get(profile, "apiKeyEnv");
+ 		if (typeof ref === "string" && ref.length > 0 && (await credentials.describe(credentialRef(ref))).configured) return true;
++		if (provider.authFlow !== void 0 && ctx.get("authorization")?.describe(provider.authFlow) !== void 0 && (await credentials.describeRecord(provider.authFlow)).configured) return true;
+ 	}
+ 	return false;
+ }

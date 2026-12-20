@@ -64,6 +64,35 @@ describe('startup recovery page', () => {
     )).toEqual(['example-plugin'])
   })
 
+  it('does not turn off Computer Use because its package appears only in a stack frame', () => {
+    const installed = ['example-plugin', '@deepseek-ai/dsh-cua']
+    const message = 'failed to import loader entry sidebar (example-plugin): boom'
+    const diagnostic = [
+      'Error: failed to import loader entry sidebar (example-plugin): boom',
+      '    at file:///opt/app/node_modules/@deepseek-ai/dsh-cua-macos/lib/index.js:1:1'
+    ].join('\n')
+    expect(startupRecoveryTargets(message, installed, diagnostic)).toEqual(['example-plugin'])
+  })
+
+  it('turns off Computer Use when the runtime group itself fails to load', () => {
+    const installed = ['@deepseek-ai/dsh-cua']
+    expect(startupRecoveryTargets(
+      'failed to import loader entry cua-runtime (@deepseek-ai/dsh-cua/runtime-group): boom',
+      installed
+    )).toEqual(['@deepseek-ai/dsh-cua'])
+  })
+
+  it('offers Computer Use and the named market plugin together', () => {
+    const installed = ['example-plugin', '@deepseek-ai/dsh-cua']
+    expect(startupRecoveryTargets(
+      [
+        'failed to import loader entry cua-windows (@deepseek-ai/dsh-cua-windows): boom',
+        'failed to import loader entry sidebar (example-plugin): boom'
+      ].join('\n'),
+      installed
+    )).toEqual(['@deepseek-ai/dsh-cua', 'example-plugin'])
+  })
+
   it('does not add another installed package when the explicit reference is not installed', () => {
     const installed = ['other-plugin']
     const message = 'other-plugin failed to activate loader entry base (@deepseek-ai/dsh-base): boom'
@@ -177,6 +206,63 @@ describe('startup recovery session', () => {
     const notice = new URL(urls[1] ?? '').searchParams.get('state')
     expect(notice).toContain(expected)
     expect(notice).not.toContain(removed)
+  })
+
+  it('turns off the built-in Computer Use switch and does not write the retired bundle back', async () => {
+    const home = join(tmpdir(), `dsh-cua-recovery-${Date.now()}`)
+    temporary.push(home)
+    const profile = 'desktop'
+    const directory = join(home, 'profiles', profile)
+    const cua = '@deepseek-ai/dsh-cua'
+    const message = 'failed to import loader entry cua-macos (@deepseek-ai/dsh-cua-macos): boom'
+    const manifest = JSON.stringify({ dsh: { profile: { bundles: ['@deepseek-ai/dsh-web-app'] } } })
+    await mkdir(directory, { recursive: true })
+    await writeFile(join(directory, 'package.json'), manifest)
+    await writeFile(join(directory, 'cordis.patch.yml'), [
+      '- id: keep-me',
+      '  config: { enabled: true, note: stay }',
+      '- id: ui-cua',
+      "  name: '@deepseek-ai/dsh-cua'",
+      '  config: { enabled: true, note: stay }'
+    ].join('\n') + '\n')
+    const installed = await listInstalledProfilePlugins(home, profile, 'switchable')
+    expect(installed).toContain(cua)
+    expect(installed).not.toContain('@deepseek-ai/dsh-cua-bundle')
+    expect(startupRecoveryTargets('unrelated failure', installed)).toEqual([])
+    const plugins = startupRecoveryTargets(message, installed)
+    expect(plugins).toEqual([cua])
+    const fetchFn = vi.fn<typeof fetch>()
+    const plan = await loadStartupRecoveryPlan({ dshHome: home, profile, plugins, appVersion: '1', runtimeVersion: '1', locale: 'en', fetchFn })
+    expect(plan.action).toBe('disable')
+    expect(plan.plugins).toEqual([cua])
+    expect(fetchFn).not.toHaveBeenCalled()
+    const relaunch = vi.fn()
+    await runStartupRecovery(sessionOptions({
+      dshHome: home, message, plugins, loadPlan: async () => plan, relaunch,
+      bindRound: deliverQueued(['dsh-recovery://auto-process'])
+    }))
+    expect(relaunch).toHaveBeenCalledOnce()
+    expect(await readFile(join(directory, 'cordis.patch.yml'), 'utf8')).toBe([
+      '- id: keep-me',
+      '  config: { enabled: true, note: stay }',
+      '- id: ui-cua',
+      "  name: '@deepseek-ai/dsh-cua'",
+      '  config: { enabled: false, note: stay }'
+    ].join('\n') + '\n')
+    expect(await readFile(join(directory, 'package.json'), 'utf8')).toBe(manifest)
+    await expect(readFile(join(directory, '.dsh-market/state.json'), 'utf8')).rejects.toThrow()
+  })
+
+  it('does not offer Computer Use when the switch is already off', async () => {
+    const home = join(tmpdir(), `dsh-cua-recovery-off-${Date.now()}`)
+    temporary.push(home)
+    const directory = join(home, 'profiles', 'desktop')
+    await mkdir(directory, { recursive: true })
+    await writeFile(join(directory, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: [] } } }))
+    await writeFile(join(directory, 'cordis.patch.yml'), "- id: ui-cua\n  name: '@deepseek-ai/dsh-cua'\n  config:\n    enabled: false\n")
+    const installed = await listInstalledProfilePlugins(home, 'desktop', 'switchable')
+    expect(installed).not.toContain('@deepseek-ai/dsh-cua')
+    expect(startupRecoveryTargets('failed @deepseek-ai/dsh-cua-windows', installed, 'cua-runtime')).toEqual([])
   })
 
   it('disables the named desktop plugin and relaunches, leaving the web profile alone', async () => {

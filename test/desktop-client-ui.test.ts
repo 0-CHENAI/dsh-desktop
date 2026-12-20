@@ -6,7 +6,12 @@ import { describe, expect, it, vi } from 'vitest'
 const projectRoot = path.resolve(import.meta.dirname, '..')
 
 interface Registration {
-  config: { name: string; id?: string; order?: number }
+  config: {
+    name: string
+    id?: string
+    order?: number
+    inject?: () => Record<string, unknown>
+  }
   component: (props: Record<string, unknown>) => unknown
 }
 
@@ -32,17 +37,24 @@ describe('DSH Desktop client slot occupants', () => {
       createElement: vi.fn(() => ({ id: '', dataset: {}, textContent: '', remove: removeStyle })),
       head: { appendChild: (node: { textContent?: string }) => appended.push(node) }
     }
+    const sandboxWindow = {
+      dshDesktop: {
+        getRepairDraft: vi.fn(),
+        openRepairAgent: vi.fn(),
+        openInFinder: vi.fn(async () => undefined)
+      },
+      confirm: vi.fn(() => true),
+      alert: vi.fn(),
+      __ModuleLoader__: {
+        load: (value: typeof definition) => {
+          definition = value
+        }
+      }
+    }
     vm.runInNewContext(source, {
       document,
       navigator: { language: 'en-US' },
-      window: {
-        dshDesktop: { getRepairDraft: vi.fn(), openRepairAgent: vi.fn() },
-        __ModuleLoader__: {
-          load: (value: typeof definition) => {
-            definition = value
-          }
-        }
-      }
+      window: sandboxWindow
     })
 
     expect(definition).toBeDefined()
@@ -64,7 +76,7 @@ describe('DSH Desktop client slot occupants', () => {
           useState: (initial: unknown) => [initial, vi.fn()]
         }
       }
-      if (id === '@deepseek-ai/dsh-client-ui-primitives') {
+      if (id === '@deepseek-ai/dsh-client-ui-primitives/client') {
         return { BrandWordmark, FishLogo }
       }
       throw new Error(`Unexpected client dependency: ${id}`)
@@ -87,20 +99,66 @@ describe('DSH Desktop client slot occupants', () => {
         return () => undefined
       }
     }
-    plugin.apply({ slots, locale: { register: () => () => undefined, bind: () => (key: string) => key }, effect: (setup: () => (() => void) | undefined) => { const dispose = setup(); if (dispose) disposeStyles.push(dispose) } })
+    const overrideTokens = vi.fn(() => () => undefined)
+    const deleteSession = vi.fn(async () => undefined)
+    plugin.apply({
+      slots,
+      theme: { overrideTokens },
+      locale: { register: () => () => undefined, bind: () => (key: string) => key },
+      effect: (setup: () => (() => void) | undefined) => {
+        const dispose = setup()
+        if (dispose) disposeStyles.push(dispose)
+      },
+      get: (name: string) => {
+        if (name === 'uiWorkspace') return { deleteSession }
+        if (name === 'sessions') return {
+          list: { getSnapshot: () => ({ byId: { one: { cwd: 'D:\\工作区\\项目' } } }) }
+        }
+        return undefined
+      }
+    })
+    expect(overrideTokens).toHaveBeenCalledWith('dsh-desktop-client-ui', expect.objectContaining({
+      '--dsw-alias-bg-base': { light: 'var(--dsw-static-neutral-bluish-00)', dark: 'var(--dsw-static-neutral-bluish-900)' }
+    }))
 
-    expect(plugin.inject).toEqual(['locale', 'slots', 'sessions', 'uiWorkspace', 'configForms', 'sidebarRight', 'sidebarRightTabs'])
+    expect(plugin.inject).toEqual(['locale', 'slots', 'sessions', 'uiWorkspace', 'configForms', 'sidebarRight', 'sidebarRightTabs', 'theme'])
     expect(registrations.map(({ config }) => config.name)).toEqual([
       'conversation.input.dock',
       'sidebar.brand.mark',
       'sidebar.brand.name',
       'conversation.hero.brand.mark',
       'sidebar.workspaces.session.menu.item',
-      'sidebar.workspaces.session.menu.item',
       'sidebar.workspaces.session.menu.item'
     ])
     expect(registrations.some(({ config }) => config.id === 'desktop-enterprise-entry')).toBe(false)
     expect(registrations.some(({ config }) => config.name === 'sidebar.settings.action')).toBe(false)
+    expect(source).not.toContain('desktop-unread-session')
+
+    const sessionMenus = registrations.filter(({ config }) => config.name === 'sidebar.workspaces.session.menu.item')
+    expect(sessionMenus.map(({ config }) => config.id)).toEqual([
+      'desktop-delete-session',
+      'desktop-open-session-folder'
+    ])
+    const useMenuOpenState = () => [false, vi.fn()] as const
+    const deletion = sessionMenus[0]
+    const folder = sessionMenus[1]
+    if (!deletion || !folder) throw new Error('Expected the delete and open-folder session menus')
+    const deletionNode = deletion.component({
+      ...deletion.config.inject?.(),
+      sessionId: 'one',
+      displayTitle: '标题',
+      useMenuOpenState
+    }) as { props: { onSelect: () => void } }
+    deletionNode.props.onSelect()
+    expect(sandboxWindow.confirm).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(deleteSession).toHaveBeenCalledWith('one'))
+    const folderNode = folder.component({
+      ...folder.config.inject?.(),
+      sessionId: 'one',
+      useMenuOpenState
+    }) as { props: { onSelect: () => void } }
+    folderNode.props.onSelect()
+    await vi.waitFor(() => expect(sandboxWindow.dshDesktop.openInFinder).toHaveBeenCalledWith('D:\\工作区\\项目'))
 
     // Desktop toolbar styles have an owned lifetime; branding stays in currentColor.
     expect(appended).toHaveLength(2)
@@ -108,6 +166,14 @@ describe('DSH Desktop client slot occupants', () => {
     expect(appended[1]?.textContent).toContain("[data-dsh-preset-search]")
     expect(appended[1]?.textContent).toContain("[data-dsh-market-nav-icon] span[class*=\"navIcon\"]")
     expect(appended[1]?.textContent).toContain("[data-dsh-better-sidebar-settings-nav] span[class*=\"navIcon\"]")
+    const tooltipCss = appended[1]?.textContent ?? ''
+    expect(tooltipCss).toContain('body:not([data-ds-dark-theme])')
+    expect(tooltipCss).toContain('--dsw-alias-tooltip-bg: var(--dsw-static-neutral-bluish-00)')
+    expect(tooltipCss).toContain('--dsw-alias-tooltip-label: var(--dsw-alias-label-primary)')
+    expect(tooltipCss).toContain('--dsw-alias-tooltip-key-bg: color-mix(in srgb, var(--dsw-alias-tooltip-bg), black 8%)')
+    expect(tooltipCss).toContain('[role="tooltip"][data-side]')
+    expect(tooltipCss).toContain('border: 1px solid var(--dsw-alias-border-l2)')
+    expect(tooltipCss).not.toContain('body[data-ds-dark-theme]')
     for (const dispose of disposeStyles) dispose()
     expect(removeStyle).toHaveBeenCalledTimes(2)
 

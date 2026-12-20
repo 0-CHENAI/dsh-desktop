@@ -1,11 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   analyzeCrashContext,
+  buildSystemRepairPrompt,
   extractRelevantCrashLogs,
   RepairAgentService
 } from '../src/main/repair-agent'
 
 describe('RepairAgentService', () => {
+  it.each(['en', 'zh'] as const)('briefs repair across all Profiles instead of assuming web (%s)', locale => {
+    const prompt = buildSystemRepairPrompt({ locale, platform: 'test', arch: 'test', nodeVersion: 'test', desktopVersion: 'test', workspaceDirectory: '/fixture/home', logsSample: [] })
+    expect(prompt).toContain('Enterprise')
+    expect(prompt).toContain('profiles')
+    expect(prompt).toContain('desktop')
+  })
   it('keeps normal repair in its running Harness and selects the built-in repair mode', async () => {
     const requests: Array<{ endpoint: string; request: Record<string, unknown> }> = []
     const ensureHarnessReady = vi.fn()
@@ -29,6 +36,7 @@ describe('RepairAgentService', () => {
     expect(requests.filter(item => item.endpoint === 'session/create')).toEqual([
       { endpoint: 'session/create', request: { workspaceId: 'repair-home', agentPreset: 'desktop-repair' } }
     ])
+    expect(requests.some(item => item.endpoint === 'models/catalog')).toBe(true)
     await service.sendPrompt('normal-repair', 'The conversation could not load')
     const prompt = requests.find(item => item.endpoint === 'session/prompt')?.request.content as Array<{ text: string }>
     expect(prompt[0]?.text).toContain('normal application (not Safe Mode)')
@@ -211,6 +219,9 @@ describe('RepairAgentService', () => {
         if (target.pathname === '/') {
           return new Response(null, { status: 302, headers: { 'set-cookie': 'sid=1; Path=/' } })
         }
+        if (target.pathname !== '/api/models/catalog') {
+          return new Response(null, { status: 404 })
+        }
         return Response.json({
           result: {
             ok: true,
@@ -243,6 +254,9 @@ describe('RepairAgentService', () => {
         const target = new URL(String(url))
         if (target.pathname === '/') {
           return new Response(null, { status: 302, headers: { 'set-cookie': 'sid=1; Path=/' } })
+        }
+        if (target.pathname !== '/api/models/catalog') {
+          return new Response(null, { status: 404 })
         }
         return Response.json({
           result: {
@@ -280,6 +294,9 @@ describe('RepairAgentService', () => {
         if (target.pathname === '/') {
           return new Response(null, { status: 302, headers: { 'set-cookie': 'sid=1; Path=/' } })
         }
+        if (target.pathname !== '/api/models/catalog') {
+          return new Response(null, { status: 404 })
+        }
         return Response.json({
           result: {
             ok: true,
@@ -313,6 +330,9 @@ describe('RepairAgentService', () => {
         const target = new URL(String(url))
         if (target.pathname === '/') {
           return new Response(null, { status: 302, headers: { 'set-cookie': 'sid=1; Path=/' } })
+        }
+        if (target.pathname !== '/api/models/catalog') {
+          return new Response(null, { status: 404 })
         }
         return Response.json({
           result: {

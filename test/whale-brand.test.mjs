@@ -15,6 +15,7 @@ describe('official whale brand assets', () => {
         'dsh-client-ui-primitives',
         'lib',
         'types',
+        'client',
         'FishLogo.d.ts'
       ),
       'utf8'

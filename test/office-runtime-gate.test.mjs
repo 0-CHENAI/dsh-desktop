@@ -8,6 +8,8 @@ const temporary = []
 afterEach(async () => {
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
+  // Scratch can be inside resources. Remove children first so recursive
+  // removals never race over the same directory on Windows.
   for (const directory of temporary.splice(0).reverse()) {
     await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
   }

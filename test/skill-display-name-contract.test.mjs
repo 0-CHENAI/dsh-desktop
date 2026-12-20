@@ -42,7 +42,7 @@ it('forwards optional labels through the actual cold-readable skill catalog and 
   const dispose = vi.fn(), release = vi.fn(), ensure = vi.fn()
   const host = { scopeFor: vi.fn(async () => ({ key: undefined, [Symbol.asyncDispose]: release })), ctx: {
     sessionQuery: { observeSession: async () => ({ projections: { values: { workingDirectory: '/fixture' } }, header: {}, [Symbol.dispose]: dispose }) },
-    agents: { get: () => undefined }, workingDirectory: { ensure },
+    agents: { get: () => undefined }, workingDirectory: { ensure, host: () => undefined },
     get: name => name === 'skills' ? ctx.skills : undefined
   } }
   const value = await SessionSkillCatalog.prototype.list.call(host, { sessionId: 'fixture-session' }, new AbortController().signal)
@@ -59,7 +59,7 @@ it('forwards optional labels through the actual cold-readable skill catalog and 
   expect(remoteDescriptor.result.create().parse(value)).toEqual(value)
   const bundle = readFileSync('node_modules/@deepseek-ai/dsh-api-remotes/lib/client.js', 'utf8')
   const start = bundle.indexOf('let _deepseek_ai_dsh_api_session_controller_skills_list_result$schema$value')
-  const end = bundle.indexOf('let _deepseek_ai_dsh_api_session_controller_fileReferences_list_parameter_0_strict$schema$value', start)
+  const end = bundle.indexOf('let _deepseek_ai_dsh_api_session_controller_session_attachment_parameter_0_strict$schema$value', start)
   expect(start).toBeGreaterThanOrEqual(0)
   const schema = vm.runInNewContext(bundle.slice(start, end) + '; _deepseek_ai_dsh_api_session_controller_skills_list_result$schema()', { zod: { z } })
   expect(schema.parse(value)).toEqual(value)

@@ -9,6 +9,7 @@ import {
 } from 'dsh-desktop-market-installer/windows-hide-console'
 import { desktopNodeEnvironment } from './node-environment'
 import { terminateWindowsProcessTree } from './windows-process-tree'
+import { DesktopParentAuthentication } from './parent-authentication'
 
 interface ReadyEvent {
   readonly type: 'ready'
@@ -58,6 +59,19 @@ export interface DesktopQuitInspection {
 
 /** Quit inspection deadline. A slower Host counts as unknown work. */
 export const QUIT_INSPECTION_DEADLINE_MS = 2_000
+
+/**
+ * Total wait from Host spawn until `ready`. Cold plugin import from an asar
+ * on Windows has stayed in progress past 60s, so the previous budget killed a
+ * Host that was still loading. Loader lines keep printing during a real stall,
+ * so this stays a total deadline rather than an idle timer.
+ */
+export const HOST_STARTUP_DEADLINE_MS = 180_000
+
+/** Tests pass a short override. Production omits it and keeps {@link HOST_STARTUP_DEADLINE_MS}. */
+export function hostStartupDeadline(override?: number): number {
+  return override ?? HOST_STARTUP_DEADLINE_MS
+}
 
 const MAX_HOST_DIAGNOSTIC_CHARS = 64 * 1024
 const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu
@@ -116,6 +130,8 @@ export interface DesktopHostProcessOptions {
    * for this, and an inherited pipe that never closes must not block them.
    */
   onProcessExit?: (code: number | null, signal: NodeJS.Signals | null) => void
+  /** Replaces {@link HOST_STARTUP_DEADLINE_MS} for tests. Production omits it. */
+  startupDeadlineMs?: number
 }
 
 /** Node argv for one Host. `--import` stays ahead of the script so Node consumes it. */
@@ -143,6 +159,10 @@ export function hostLaunchArguments(
 
 /** One Web backend running under the Electron executable in Node mode. */
 export class DesktopHostProcess {
+  private readonly authentication = new DesktopParentAuthentication()
+  private startupTimer: ReturnType<typeof setTimeout> | undefined
+  private ready = false
+  private readyReceived = false
   private runId: string | undefined
   private child: ChildProcess | undefined
   private readyResolve: (ready: DesktopHostReady) => void = () => {}
@@ -195,6 +215,11 @@ export class DesktopHostProcess {
       stdio: ['ignore', 'pipe', 'pipe', 'ipc']
     })
     this.child = child
+    this.startupTimer = setTimeout(() => {
+      this.fail(new Error('dsh desktop host authentication/startup timed out'))
+      child.kill('SIGTERM')
+    }, hostStartupDeadline(this.options.startupDeadlineMs))
+    child.once('disconnect', () => { this.fail(new Error('dsh desktop host authentication channel disconnected')) })
     const capture = (source: 'stdout' | 'stderr') => (chunk: string): void => {
       this.stderr = redactHostOutput(this.stderr + chunk).slice(-MAX_HOST_DIAGNOSTIC_CHARS)
       try {
@@ -229,6 +254,13 @@ export class DesktopHostProcess {
       })
     })
     return this.readyPromise
+  }
+
+  /** Main-only cookie for the current, successfully authenticated Host. */
+  async readyCookie(): Promise<string> {
+    await this.readyPromise
+    if (!this.ready || this.failureReported || this.stopping) throw new Error('dsh desktop host authentication is unavailable')
+    return this.authentication.readyCookie()
   }
 
   async updateTasks(action: 'inspect' | 'lock' | 'unlock'): Promise<boolean> {
@@ -309,12 +341,32 @@ export class DesktopHostProcess {
       child.kill('SIGTERM')
       return
     }
-    if (event.type === 'starting') this.runId = event.runId
-    else if (event.type === 'ready') this.readyResolve({
-      url: event.url,
-      injections: event.injections,
-      ...(event.enabledPlugins === undefined ? {} : { enabledPlugins: event.enabledPlugins })
-    })
+    if (event.type === 'starting') {
+      if (this.runId !== undefined) {
+        this.fail(new Error('dsh desktop host repeated its authentication startup'))
+        child.kill('SIGTERM')
+        return
+      }
+      this.runId = event.runId
+      void this.authentication.deliver(child).catch((error: Error) => { this.fail(error); child.kill('SIGTERM') })
+    } else if (event.type === 'ready') {
+      if (this.readyReceived) {
+        this.fail(new Error('dsh desktop host repeated readiness'))
+        child.kill('SIGTERM')
+        return
+      }
+      this.readyReceived = true
+      void this.authentication.readyCookie().then(() => {
+        if (this.failureReported || this.stopping || !child.connected) return
+        clearTimeout(this.startupTimer)
+        this.ready = true
+        this.readyResolve({
+          url: event.url,
+          injections: event.injections,
+          ...(event.enabledPlugins === undefined ? {} : { enabledPlugins: event.enabledPlugins })
+        })
+      }).catch((error: Error) => { this.fail(error); child.kill('SIGTERM') })
+    }
     else if (event.type === 'platform-session') this.options.onPlatformSession?.(event.session)
     else if (event.type === 'shutdown-complete') {
       if (this.stopping) this.shutdownCompleted = true
@@ -365,6 +417,8 @@ export class DesktopHostProcess {
   }
 
   private fail(error: Error): void {
+    clearTimeout(this.startupTimer)
+    this.ready = false
     if (this.runId !== undefined) Object.assign(error, { hostRunId: this.runId })
     this.options.onPlatformSession?.(null)
     this.readyReject(error)
@@ -397,7 +451,7 @@ export function readDesktopHostEvent(message: unknown): DesktopHostEvent | undef
     case 'shutdown-complete':
       return { type: 'shutdown-complete' }
     case 'ready':
-      return typeof candidate.url === 'string' ? {
+      return typeof candidate.url === 'string' && isPrivateHostUrl(candidate.url) ? {
         type: 'ready',
         url: candidate.url,
         injections: injections(candidate.injections),
@@ -436,6 +490,16 @@ export function readDesktopHostEvent(message: unknown): DesktopHostEvent | undef
     default:
       return undefined
   }
+}
+
+/** Ready carries only an owned loopback origin, never authentication parameters. */
+function isPrivateHostUrl(value: string): boolean {
+  try {
+    const url = new URL(value)
+    return ['http:', 'https:'].includes(url.protocol) && url.hostname === '127.0.0.1'
+      && url.port !== '' && url.username === '' && url.password === ''
+      && url.pathname === '/' && url.search === '' && url.hash === ''
+  } catch { return false }
 }
 
 function injections(value: unknown): readonly unknown[] | undefined {

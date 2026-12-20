@@ -14,7 +14,7 @@ function enabled(expression, target, event = 'workflow_dispatch', ref = 'refs/he
   })
 }
 
-describe('fork release CI after the v0.14 migration', () => {
+describe('fork release CI after the v0.16 migration', () => {
   it('preserves the existing dispatch and release identity instead of importing parent signing inputs', () => {
     expect(Object.keys(release.on.workflow_dispatch.inputs)).toEqual(['target', 'prerelease_tag', 'version'])
     expect(release.on.workflow_dispatch.inputs.target.default).toBe('windows')
@@ -23,6 +23,13 @@ describe('fork release CI after the v0.14 migration', () => {
     expect(release.on.pull_request.branches).toEqual(['main'])
     expect(release.concurrency['cancel-in-progress']).toBe("${{ github.event_name == 'pull_request' }}")
     expect(readFileSync('.github/workflows/release.yml', 'utf8')).not.toContain('DESKTOP_CSC_LINK')
+  })
+
+  it('installs the published Windows CUA payload instead of rebuilding it', () => {
+    const steps = release.jobs['windows-x64'].steps
+    expect(steps.some(item => item.name === 'Prepare same-version Windows CUA native payload')).toBe(false)
+    expect(steps.some(item => item.uses === 'actions/setup-dotnet@v4')).toBe(false)
+    expect(steps.findIndex(item => item.run === 'npm run build')).toBeGreaterThan(steps.findIndex(item => item.run?.startsWith('npm ci')))
   })
 
   it('schedules the Windows x64 build for dispatch, PR, main push, and release tags', () => {

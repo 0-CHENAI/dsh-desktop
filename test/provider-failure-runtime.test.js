@@ -17,7 +17,7 @@ const empty = { stopReason: 'error', errorMessage: 'An unexpected error occurred
 
 it.each([[401, 'AUTH'], [403, 'FORBIDDEN'], [404, 'INVALID_REQUEST'], [429, 'RATE_LIMIT'], [503, 'SERVER']])(
   'classifies structured HTTP %s and preserves request identity', (status, code) => {
-    expect(mapStopReason({ ...empty, errorDetails: { status, requestId: 'req-123' } }).failure)
+    expect(mapStopReason(empty, undefined, { status, headers: { 'x-request-id': 'req-123' } }).failure)
       .toMatchObject({ code, status, requestId: 'req-123' })
   })
 it('retries only unknown failures with no generated content', async () => {
@@ -38,13 +38,15 @@ it('retains diagnostics from an actual SDK HTTP rejection without exposing heade
     baseUrl: 'https://example.invalid/v1', reasoning: false, input: ['text'],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 10000, maxTokens: 100 }
   const events = []
+  let lastResponse
   for await (const event of stream(model, { messages: [{ role: 'user', content: 'test', timestamp: 0 }] }, {
     apiKey: 'test-key', maxRetries: 0,
+    onResponse: response => { lastResponse = response },
     fetch: async () => new Response(JSON.stringify({ error: { message: 'An unexpected error occurred.' } }), {
       status: 503, headers: { 'content-type': 'application/json', 'x-request-id': 'req-503', authorization: 'secret' }
     })
   })) events.push(event)
-  const failure = mapStopReason(events.at(-1).error).failure
+  const failure = mapStopReason(events.at(-1).error, undefined, lastResponse).failure
   expect(failure).toMatchObject({ code: 'SERVER', status: 503, requestId: 'req-503' })
   expect(JSON.stringify(failure)).not.toContain('secret')
 })
@@ -87,7 +89,7 @@ it('maps unrecognized codes to localized UI messages', () => {
 })
 
 it('does not classify malformed status metadata as a server error', () => {
-  expect(mapStopReason({ ...empty, errorDetails: { status: '503', requestId: 'bad\nheader' } }).failure)
+  expect(mapStopReason(empty, undefined, { status: '503', headers: { 'x-request-id': 'bad\nheader' } }).failure)
     .toEqual({ code: 'PI_AI_EMPTY_ERROR', message: empty.errorMessage })
 })
 it.each(['text_end', 'thinking_end'])('treats %s as output even when deltas were absent', async type => {
@@ -103,14 +105,16 @@ it('retains the successful handshake request ID when the SSE stream fails', asyn
     baseUrl: 'https://example.invalid/v1', reasoning: false, input: ['text'],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 10000, maxTokens: 100 }
   const events = []
+  let lastResponse
   for await (const event of stream(model, { messages: [{ role: 'user', content: 'test', timestamp: 0 }] }, {
     apiKey: 'test-key', maxRetries: 0,
+    onResponse: response => { lastResponse = response },
     fetch: async () => new Response('data: {"error":{"message":"An unexpected error occurred."}}\n\n', {
       status: 200, headers: { 'content-type': 'text/event-stream', 'x-request-id': 'req-sse' }
     })
   })) events.push(event)
-  expect(mapStopReason(events.at(-1).error).failure).toMatchObject({ requestId: 'req-sse' })
-  expect(mapStopReason(events.at(-1).error).failure.status).toBeUndefined()
+  expect(mapStopReason(events.at(-1).error, undefined, lastResponse).failure).toMatchObject({ requestId: 'req-sse' })
+  expect(mapStopReason(events.at(-1).error, undefined, lastResponse).failure.status).toBeUndefined()
 })
 it('cancels a pending retry without starting another attempt', async () => {
   let listener

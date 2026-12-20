@@ -10,9 +10,9 @@ import { ensureHostBundle, hostBundle } from './host-bundle-helper'
 
 // Enabled Loader ids from a real Host. Anonymous ids change every boot, so those rows use their module name.
 const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
-  '@deepseek-ai/dsh-client-ui-directory-picker-native',
   '@deepseek-ai/dsh-host-directory-picker-native',
   'include',
+  'include:action-cards',
   'include:agent',
   'include:agent-default-model',
   'include:agent-loop',
@@ -23,18 +23,25 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:attachment-local',
   'include:authorization',
   'include:bash-sandbox',
+  'include:cli-account',
   'include:client-hmr',
+  'include:client-ui-action-cards',
+  'include:client-ui-creation-recommendations',
+  'include:client-ui-plugin-recommendations',
   'include:command-feedback',
   'include:commands',
   'include:config-editor',
   'include:connection',
   'include:cordis-client-runner',
   'include:cordis-host-runner',
-  'include:cordis-inspect-providers',
+  'include:creation-recommendations',
   'include:credentials',
   'include:deepseek-account',
+  'include:deepseek-auth',
+  'include:deepseek-chat-import',
   'include:deepseek-llm-api-extensions',
   'include:deliverable-file-references',
+  'include:device-hub',
   'include:directory-picker',
   'include:dsh-desktop-client-ui',
   'include:dsh-desktop-market-installer',
@@ -58,6 +65,7 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:llm-pi-ai',
   'include:llm-retry',
   'include:locale',
+  'include:mcp-account',
   'include:mcp-manager',
   'include:mcp-resources',
   'include:message-feedback',
@@ -70,6 +78,8 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:plugin-inventory',
   'include:plugin-manager',
   'include:plugin-package-inventory-deepseek',
+  'include:plugin-recommendations',
+  'include:preset-chat',
   'include:preset-cordis',
   'include:preset-minimal',
   'include:preset-ptc',
@@ -81,9 +91,12 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:sandbox',
   'include:sandbox-policy',
   'include:schedule',
+  'include:script-realm',
+  'include:script-realm-iframe',
   'include:session',
   'include:session-checkpoint-policy',
   'include:session-controller',
+  'include:session-data-persisted',
   'include:session-log-deepseek',
   'include:session-log-download',
   'include:session-persistence-jsonl',
@@ -98,6 +111,7 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:session-turn-outline',
   'include:settings',
   'include:settings-controller',
+  'include:shared-texture',
   'include:shell-env',
   'include:shortcuts',
   'include:skill',
@@ -118,8 +132,7 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:timer',
   'include:token-meter',
   'include:tool-agent-team',
-  'include:tool-executor-native',
-  'include:tool-working-directory',
+  'include:tool-registry-native',
   'include:tools',
   'include:typert',
   'include:typert-gateway',
@@ -130,10 +143,16 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:ui-attachment',
   'include:ui-chat',
   'include:ui-commands',
+  'include:ui-connector-account',
   'include:ui-context-menu',
   'include:ui-conversation',
   'include:ui-cordis',
+  'include:ui-cua',
   'include:ui-deliverables',
+  'include:ui-device-info',
+  'include:ui-directory-picker-browse',
+  'include:ui-directory-picker-native',
+  'include:ui-dockkit',
   'include:ui-file-actions',
   'include:ui-file-drag',
   'include:ui-goal',
@@ -146,17 +165,20 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:ui-permission',
   'include:ui-plan',
   'include:ui-plugin-manager',
+  'include:ui-primitives',
+  'include:ui-react',
   'include:ui-reference',
   'include:ui-renderer',
+  'include:ui-responsive',
   'include:ui-schedule',
   'include:ui-secret-mask',
   'include:ui-session',
+  'include:ui-session-panel',
+  'include:ui-session-status',
   'include:ui-settings',
   'include:ui-settings-agent-loop',
   'include:ui-settings-general',
   'include:ui-settings-models',
-  'include:ui-settings-plugin-inventory',
-  'include:ui-settings-plugins',
   'include:ui-settings-session-log',
   'include:ui-settings-shell',
   'include:ui-settings-subagent',
@@ -169,6 +191,7 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:ui-sidebar-right',
   'include:ui-sidebar-terminal',
   'include:ui-skill',
+  'include:ui-slots',
   'include:ui-subagent',
   'include:ui-theme',
   'include:ui-tool',
@@ -176,6 +199,7 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:ui-user-questions',
   'include:ui-workflow-run',
   'include:ui-workspace',
+  'include:upstream-skills',
   'include:user-questions',
   'include:web',
   'include:web-deepseek-api',
@@ -185,17 +209,18 @@ const DESKTOP_ENABLED_PLUGINS: readonly string[] = [
   'include:web-startup',
   'include:webserver',
   'include:working-directory',
+  'include:working-directory-context',
   'include:workspace',
   'include:workspace-changes',
   'include:workspace-controller',
   'include:workspace-dependencies',
-  'include:workspace-files',
+  'include:workspace-files'
 ]
 
 const SAFE_MODE_ENABLED_PLUGINS: readonly string[] = [
-  '@deepseek-ai/dsh-client-ui-directory-picker-native',
   '@deepseek-ai/dsh-host-directory-picker-native',
   'include',
+  'include:action-cards',
   'include:agent',
   'include:agent-default-model',
   'include:agent-loop',
@@ -206,18 +231,24 @@ const SAFE_MODE_ENABLED_PLUGINS: readonly string[] = [
   'include:attachment-local',
   'include:authorization',
   'include:bash-sandbox',
+  'include:cli-account',
   'include:client-hmr',
+  'include:client-ui-action-cards',
+  'include:client-ui-creation-recommendations',
+  'include:client-ui-plugin-recommendations',
   'include:command-feedback',
   'include:commands',
   'include:config-editor',
   'include:connection',
   'include:cordis-client-runner',
   'include:cordis-host-runner',
-  'include:cordis-inspect-providers',
+  'include:creation-recommendations',
   'include:credentials',
   'include:deepseek-account',
+  'include:deepseek-auth',
   'include:deepseek-llm-api-extensions',
   'include:deliverable-file-references',
+  'include:device-hub',
   'include:directory-picker',
   'include:dsh-desktop-client-ui',
   'include:entry-customization',
@@ -237,6 +268,7 @@ const SAFE_MODE_ENABLED_PLUGINS: readonly string[] = [
   'include:llm-pi-ai',
   'include:llm-retry',
   'include:locale',
+  'include:mcp-account',
   'include:mcp-manager',
   'include:mcp-resources',
   'include:message-feedback',
@@ -249,6 +281,8 @@ const SAFE_MODE_ENABLED_PLUGINS: readonly string[] = [
   'include:plugin-inventory',
   'include:plugin-manager',
   'include:plugin-package-inventory-deepseek',
+  'include:plugin-recommendations',
+  'include:preset-chat',
   'include:preset-cordis',
   'include:preset-minimal',
   'include:preset-ptc',
@@ -260,9 +294,12 @@ const SAFE_MODE_ENABLED_PLUGINS: readonly string[] = [
   'include:sandbox',
   'include:sandbox-policy',
   'include:schedule',
+  'include:script-realm',
+  'include:script-realm-iframe',
   'include:session',
   'include:session-checkpoint-policy',
   'include:session-controller',
+  'include:session-data-persisted',
   'include:session-log-deepseek',
   'include:session-log-download',
   'include:session-persistence-jsonl',
@@ -277,6 +314,7 @@ const SAFE_MODE_ENABLED_PLUGINS: readonly string[] = [
   'include:session-turn-outline',
   'include:settings',
   'include:settings-controller',
+  'include:shared-texture',
   'include:shell-env',
   'include:shortcuts',
   'include:skill',
@@ -297,8 +335,7 @@ const SAFE_MODE_ENABLED_PLUGINS: readonly string[] = [
   'include:timer',
   'include:token-meter',
   'include:tool-agent-team',
-  'include:tool-executor-native',
-  'include:tool-working-directory',
+  'include:tool-registry-native',
   'include:tools',
   'include:typert',
   'include:typert-gateway',
@@ -309,10 +346,16 @@ const SAFE_MODE_ENABLED_PLUGINS: readonly string[] = [
   'include:ui-attachment',
   'include:ui-chat',
   'include:ui-commands',
+  'include:ui-connector-account',
   'include:ui-context-menu',
   'include:ui-conversation',
   'include:ui-cordis',
+  'include:ui-cua',
   'include:ui-deliverables',
+  'include:ui-device-info',
+  'include:ui-directory-picker-browse',
+  'include:ui-directory-picker-native',
+  'include:ui-dockkit',
   'include:ui-file-actions',
   'include:ui-file-drag',
   'include:ui-goal',
@@ -325,17 +368,20 @@ const SAFE_MODE_ENABLED_PLUGINS: readonly string[] = [
   'include:ui-permission',
   'include:ui-plan',
   'include:ui-plugin-manager',
+  'include:ui-primitives',
+  'include:ui-react',
   'include:ui-reference',
   'include:ui-renderer',
+  'include:ui-responsive',
   'include:ui-schedule',
   'include:ui-secret-mask',
   'include:ui-session',
+  'include:ui-session-panel',
+  'include:ui-session-status',
   'include:ui-settings',
   'include:ui-settings-agent-loop',
   'include:ui-settings-general',
   'include:ui-settings-models',
-  'include:ui-settings-plugin-inventory',
-  'include:ui-settings-plugins',
   'include:ui-settings-session-log',
   'include:ui-settings-shell',
   'include:ui-settings-subagent',
@@ -347,6 +393,7 @@ const SAFE_MODE_ENABLED_PLUGINS: readonly string[] = [
   'include:ui-sidebar-right',
   'include:ui-sidebar-terminal',
   'include:ui-skill',
+  'include:ui-slots',
   'include:ui-subagent',
   'include:ui-theme',
   'include:ui-tool',
@@ -354,6 +401,7 @@ const SAFE_MODE_ENABLED_PLUGINS: readonly string[] = [
   'include:ui-user-questions',
   'include:ui-workflow-run',
   'include:ui-workspace',
+  'include:upstream-skills',
   'include:user-questions',
   'include:web',
   'include:web-deepseek-api',
@@ -363,10 +411,11 @@ const SAFE_MODE_ENABLED_PLUGINS: readonly string[] = [
   'include:web-startup',
   'include:webserver',
   'include:working-directory',
+  'include:working-directory-context',
   'include:workspace',
   'include:workspace-changes',
   'include:workspace-controller',
-  'include:workspace-files',
+  'include:workspace-files'
 ]
 
 const DISABLED_PRODUCT_IDS = [
@@ -377,11 +426,20 @@ const DISABLED_PRODUCT_IDS = [
   'include:ui-brand-official'
 ]
 
-// dsh-base enables pwsh-sandbox on Windows and bash-sandbox on other platforms.
-// The snapshots keep bash-sandbox in sorted order; substitute before comparing.
+// dsh-base enables pwsh-sandbox on Windows and bash-sandbox on other platforms,
+// and directory-picker-auto falls back to browse on headless Linux without a display.
+// The snapshots keep bash-sandbox and native picker in sorted order; substitute before comparing.
 function expectedEnabledPlugins(plugins: readonly string[], platform = process.platform): string[] {
   const shellSandbox = platform === 'win32' ? 'include:pwsh-sandbox' : 'include:bash-sandbox'
-  return plugins.map(id => id === 'include:bash-sandbox' ? shellSandbox : id).sort()
+  const hasLinuxDisplay = Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY) &&
+    !process.env.SSH_CONNECTION && !process.env.SSH_CLIENT && !process.env.SSH_TTY
+  const directoryPicker = platform === 'linux' && !hasLinuxDisplay
+    ? '@deepseek-ai/dsh-host-directory-picker-browse'
+    : '@deepseek-ai/dsh-host-directory-picker-native'
+  return plugins
+    .map(id => id === 'include:bash-sandbox' ? shellSandbox : id === '@deepseek-ai/dsh-host-directory-picker-native' ? directoryPicker : id)
+    .filter(id => platform === 'linux' ? id !== 'include:ui-cua' : true)
+    .sort()
 }
 
 function expectEnabledBoundaries(ids: readonly string[] | undefined, mode: 'desktop' | 'safe'): void {
@@ -390,7 +448,18 @@ function expectEnabledBoundaries(ids: readonly string[] | undefined, mode: 'desk
   for (const id of DISABLED_PRODUCT_IDS) expect(ids, id).not.toContain(id)
   expect(ids.filter(id => id === 'include:skill-office')).toHaveLength(1)
   expect(ids.filter(id => id === 'include:workspace-dependencies')).toHaveLength(mode === 'desktop' ? 1 : 0)
-  expect(ids.filter(id => id.includes('cua') || id.includes('chat-import'))).toEqual([])
+  const nativeComputerUse = [
+    'include:cua-macos',
+    'include:cua-windows',
+    'include:frame-forwarding',
+    'include:app-cast',
+    'include:cua-animations'
+  ]
+  for (const id of nativeComputerUse) expect(ids, id).not.toContain(id)
+  if (process.platform === 'linux') expect(ids).not.toContain('include:ui-cua')
+  else expect(ids).toContain('include:ui-cua')
+  expect(ids.includes('include:deepseek-chat-import')).toBe(mode === 'desktop')
+  expect(ids).not.toContain('include:remote-connection')
   for (const id of ['include:dsh-desktop-office', 'include:dsh-ppt-composer', 'include:dsh-desktop-workbenches', 'include:dsh-desktop-market-installer']) {
     expect(ids.includes(id)).toBe(mode === 'desktop')
   }
@@ -420,7 +489,7 @@ it('keeps one shell sandbox in sorted order for each platform', () => {
   }
 })
 
-it('boots runProfile on a temporary home and redirects the authenticated document', async () => {
+it('boots runProfile on a temporary home with private cookie admission', async () => {
   await ensureHostBundle()
   const home = await mkdtemp(join(tmpdir(), 'dsh-shell-profile-'))
   temporary.push(home)
@@ -451,13 +520,36 @@ it('boots runProfile on a temporary home and redirects the authenticated documen
     expect(url.hostname).toBe('127.0.0.1')
     expect(url.port).not.toBe('')
     const response = await fetch(ready.url, { redirect: 'manual' })
-    expect(response.status).toBe(303)
-    expect(response.headers.has('set-cookie')).toBe(true)
+    expect(url.search).toBe('')
+    expect(response.status).toBe(401)
+    expect(response.headers.has('set-cookie')).toBe(false)
+    const cookie = await host.readyCookie()
+    const authenticated = await fetch(ready.url, { headers: { cookie }, redirect: 'manual' })
+    expect(authenticated.status).toBe(200)
+    expect(authenticated.headers.has('set-cookie')).toBe(false)
+    expect(JSON.stringify(ready)).not.toContain(cookie.slice(cookie.indexOf('=') + 1))
+    expect((await fetch(new URL('/?token=invalid', ready.url), { redirect: 'manual' })).status).toBe(401)
+    expect((await fetch(new URL('/api/connect', ready.url), { method: 'POST', redirect: 'manual' })).status).not.toBe(200)
     const injections = JSON.stringify(ready.injections)
     expect(injections).toContain('dsh-desktop-office')
     expect(injections).toContain('dsh-ppt-composer')
     expectEnabledBoundaries(ready.enabledPlugins, 'desktop')
     expect(ready.enabledPlugins).toEqual(expectedEnabledPlugins(DESKTOP_ENABLED_PLUGINS))
+    const idle = { activeTasks: false, scheduledTasks: false }
+    // Different control outcomes travel concurrently: a drag error must not reject a quit inspection.
+    const results = await Promise.allSettled([
+      host.inspectQuit(),
+      host.resolveDragResource('not-a-session-resource'),
+      host.inspectQuit()
+    ])
+    expect(results[0]).toEqual({ status: 'fulfilled', value: idle })
+    expect(results[1]).toMatchObject({ status: 'rejected', reason: { message: 'File drag resource unavailable' } })
+    expect(results[2]).toEqual({ status: 'fulfilled', value: idle })
+    expect(await host.inspectQuit()).toEqual(idle)
+    const stopping = host.stop()
+    await expect(host.inspectQuit()).rejects.toThrow('desktop quit: Host is unavailable')
+    await stopping
+    await expect(host.inspectQuit()).rejects.toThrow('desktop quit: Host is unavailable')
   } finally {
     await host.stop()
   }
@@ -481,6 +573,10 @@ it('boots safe mode without creating the shared profile modules directory', asyn
   try {
     const ready = await host.start()
     expect(new URL(ready.url).hostname).toBe('127.0.0.1')
+    expect(new URL(ready.url).search).toBe('')
+    expect((await fetch(ready.url)).status).toBe(401)
+    const cookie = await host.readyCookie()
+    expect((await fetch(ready.url, { headers: { cookie } })).status).toBe(200)
     const manifest: unknown = JSON.parse(await readFile(join(profile, 'package.json'), 'utf8'))
     expect(manifest).toMatchObject({ dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } } })
     await expect(lstat(join(home, 'profiles', 'node_modules'))).rejects.toMatchObject({ code: 'ENOENT' })

@@ -2,13 +2,8 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { expect, it } from 'vitest'
 
-// Execute the shipped client bundle and rank implementation, not a duplicate mapper.
+// Execute the shipped client bundle, including its bundled search implementation.
 const client = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-skill/lib/client.js', 'utf8')
-const primitives = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-primitives/lib/index.js', 'utf8')
-const rankStart = primitives.indexOf('function boundaryBonus(')
-const rankEnd = primitives.indexOf('//#endregion', primitives.indexOf('function rankByName('))
-if (rankStart < 0 || rankEnd < 0) throw new Error('Missing shipped rankByName implementation')
-const { rankByName } = vm.runInNewContext(primitives.slice(rankStart, rankEnd) + '; ({ rankByName })')
 
 let definition
 vm.runInNewContext(client, {
@@ -21,8 +16,9 @@ const noop = () => () => {}
 const createSkillSource = (catalog) => {
   let registered
   const plugin = definition.factory((id) => {
-    if (id === '@deepseek-ai/dsh-client-ui-primitives') return { rankByName }
-    if (id === 'react' || id === 'react/jsx-runtime') return {}
+    if (id === '@deepseek-ai/dsh-client-ui-primitives/client') return {}
+    if (id === 'react') return { useState: value => [value, () => {}], useRef: current => ({ current }), useEffect() {}, useMemo: fn => fn() }
+    if (id === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) }
     throw new Error(`Unexpected dependency: ${id}`)
   })
   plugin.apply({

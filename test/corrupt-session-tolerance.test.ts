@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { SESSION_FORMAT_VERSION, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import '@deepseek-ai/dsh-session-persistence'
 
@@ -30,7 +31,7 @@ describe('Corrupt session log tolerance', () => {
 
       interface JsonlArtifactPersistence {
         listGenerations(): Promise<{ sourcePath: string }[]>
-        listArtifacts(): Promise<{ header: { id: string } }[]>
+        listArtifacts(): Promise<{ artifacts: { header: { id: string } }[] }>
       }
       const persistence = ctx.sessionPersistence as unknown as JsonlArtifactPersistence
 
@@ -44,7 +45,7 @@ describe('Corrupt session log tolerance', () => {
       await writeFile(corruptFile, content)
 
       // listArtifacts must not throw; it should cleanly skip the corrupt session log
-      const artifacts = await persistence.listArtifacts()
+      const { artifacts } = await persistence.listArtifacts()
       expect(artifacts).toHaveLength(1)
       expect(artifacts[0]!.header.id).toBe('session-valid-1')
     } finally {

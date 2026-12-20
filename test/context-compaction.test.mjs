@@ -4,14 +4,14 @@ import { describe, expect, it } from 'vitest'
 import { TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { estimateMessage, estimateToolsTokens } from '@deepseek-ai/dsh-token-meter/estimate'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
-import { Session } from '@deepseek-ai/dsh-session'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { Context } from '@deepseek-ai/cordis'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import LlmRuntime, { LlmAdapter, LlmError, createUserMessage, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
@@ -43,21 +43,39 @@ describe('context compaction budgets', () => {
   })
   it('checks pressure after the complete request is admitted and does not swallow a failure', async () => {
     const listeners = new Map()
-    const session = Session.create('budget-test')
-    session.append('request/header', { header: { config: { provider: 'fixture', model: 'small', maxTokens: 2048 } }, reason: 'initial' })
-    const engine = Object.create(BasicCompactionEngine.prototype)
-    Object.assign(engine, {
-      ctx: { on: (name, fn) => listeners.set(name, fn), logger: { info() {}, warn() {} },
-        tokenMeter: { measure: () => ({ totalTokens: 32000 }) },
-        llm: { resolveModelInfo: async () => ({ context: { contextWindow: 32768 }, defaultMaxTokens: 2048 }) } },
-      config: resolveConfig({}), overflowRetries: new WeakMap(), overflowAgents: new WeakMap(), warnedPressureConfigTargets: new Set(),
-      compactIfNeeded: async () => { throw new Error('summary failed') }
-    })
-    engine._registerAutomaticCompaction()
-    expect(listeners.has('agent/request-ready')).toBe(true)
-    expect(listeners.has('agent/pre-step')).toBe(false)
-    await expect(listeners.get('agent/request-ready')({ agent: { session }, signal: new AbortController().signal }))
-      .rejects.toThrow(/summary failed|context|budget/)
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
+    try {
+      const session = ctx.sessions.prepare(await ctx.sessionData.create('budget-test'), { mode: 'create' })
+      ctx.sessions.enter(session)
+      ctx.sessions.announce(session)
+      session.append('request/header', { header: { config: { provider: 'fixture', model: 'small', maxTokens: 2048 } }, reason: 'initial' })
+      const engine = Object.create(BasicCompactionEngine.prototype)
+      Object.assign(engine, {
+        ctx: { on: (name, fn) => listeners.set(name, fn), logger: { info() {}, warn() {} },
+          tokenMeter: { measure: () => ({ totalTokens: 32000 }) },
+          llm: { resolveModelInfo: async () => ({ context: { contextWindow: 32768 }, defaultMaxTokens: 2048 }) } },
+        config: resolveConfig({}), overflowRetries: new WeakMap(), overflowAgents: new WeakMap(), warnedPressureConfigTargets: new Set(),
+        compactIfNeeded: async () => { throw new Error('summary failed') },
+        compactPressure: async () => { throw new Error('unexpected pre-step pressure compaction') }
+      })
+      engine._registerAutomaticCompaction()
+      expect(listeners.has('agent/request-ready')).toBe(true)
+      if (listeners.has('agent/pre-step')) {
+        let nextCalled = false
+        await listeners.get('agent/pre-step')({
+          agent: { session },
+          signal: new AbortController().signal,
+          modelSelection: { provider: 'fixture', model: 'small' }
+        }, () => { nextCalled = true })
+        expect(nextCalled).toBe(true)
+      }
+      await expect(listeners.get('agent/request-ready')({ agent: { session }, signal: new AbortController().signal }))
+        .rejects.toThrow(/summary failed|context|budget/)
+    } finally {
+      await ctx.fiber.dispose()
+    }
   })
 })
 
@@ -93,9 +111,9 @@ async function runtime(config = {}, model = 'small', adapter) {
       yield { type: 'finish', reason: { kind: 'stop' } }
     }
   }
-  for (const plugin of [SessionStore, SessionProjectionRegistry, AgentRegistry, LlmRuntime, ToolRuntime]) fibers.push(await ctx.plugin(plugin))
+  for (const plugin of [SessionStore, PersistedSessionDataService, SessionProjectionRegistry, AgentRegistry, LlmRuntime, ToolRuntime]) fibers.push(await ctx.plugin(plugin))
   fibers.push(await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false, includeRuntimeContext: false }))
-  fibers.push(await ctx.plugin(NativeToolExecutor))
+  fibers.push(await ctx.plugin(NativeToolRegistry))
   const release = ctx.llm.registerAdapter(['fixture'], adapter ?? new Adapter())
   fibers.push(await ctx.plugin(TokenMeter, {}))
   fibers.push(await ctx.plugin(BasicCompactionEngine, config))
@@ -286,13 +304,16 @@ it('does not send an indivisible oversized first input and preserves it in the s
   } finally { await harness.close() }
 })
 
-it('uses the newly routed smaller model rather than the previous header', async () => {
+it('prices compaction against the newly routed smaller model before switching from a larger model', async () => {
   const harness = await runtime({}, 'large')
   try {
     await send(harness.agent, 'a'.repeat(12000))
     harness.agent.model.select({ provider: 'fixture', model: 'small' })
     await send(harness.agent, 'b'.repeat(12000))
-    expect(harness.calls.some(call => call.purpose === 'compaction' && call.model === 'small')).toBe(true)
+    // Harness 0.3.0-rc.2 prices model switches against the destination window
+    // and summarizes on the previously answered route so KV cache is reused and
+    // the oversized history cannot overflow the smaller destination model.
+    expect(harness.calls.some(call => call.purpose === 'compaction' && call.model === 'large')).toBe(true)
     expect(harness.calls.at(-1).model).toBe('small')
     expect(JSON.stringify(harness.calls.at(-1).messages)).toContain('Earlier discussion summary.')
   } finally { await harness.close() }
