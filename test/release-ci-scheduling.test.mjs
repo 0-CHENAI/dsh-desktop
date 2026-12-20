@@ -20,8 +20,8 @@ describe('fork release CI after the v0.16 migration', () => {
     expect(release.on.workflow_dispatch.inputs.target.default).toBe('windows')
     expect(release.on.workflow_dispatch.inputs.target.options).toEqual(['windows'])
     expect(release.jobs['macos-apple-silicon']).toBeUndefined()
-    expect(release.on.pull_request.branches).toEqual(['main'])
-    expect(release.concurrency['cancel-in-progress']).toBe("${{ github.event_name == 'pull_request' }}")
+    expect(release.on.pull_request).toBeUndefined()
+    expect(release.concurrency['cancel-in-progress']).toBe(false)
     expect(readFileSync('.github/workflows/release.yml', 'utf8')).not.toContain('DESKTOP_CSC_LINK')
   })
 
@@ -32,9 +32,9 @@ describe('fork release CI after the v0.16 migration', () => {
     expect(steps.findIndex(item => item.run === 'npm run build')).toBeGreaterThan(steps.findIndex(item => item.run?.startsWith('npm ci')))
   })
 
-  it('schedules the Windows x64 build for dispatch, PR, main push, and release tags', () => {
+  it('schedules the Windows x64 build for dispatch, main push, and release tags without running on PRs', () => {
     expect(enabled(release.jobs['windows-x64'].if, 'windows')).toBe(true)
-    expect(enabled(release.jobs['windows-x64'].if, 'windows', 'pull_request')).toBe(true)
+    expect(enabled(release.jobs['windows-x64'].if, 'windows', 'pull_request')).toBe(false)
     expect(enabled(release.jobs['windows-x64'].if, 'windows', 'push', 'refs/heads/main')).toBe(true)
     expect(enabled(release.jobs['windows-x64'].if, 'windows', 'push', 'refs/tags/v1.0.0')).toBe(true)
   })

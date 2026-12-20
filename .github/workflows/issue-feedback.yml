@@ -1,11 +1,7 @@
 name: Follow up issues awaiting feedback
 
 on:
-  schedule:
-    - cron: '17 2 * * *'
   workflow_dispatch:
-  issue_comment:
-    types: [created]
 
 permissions:
   contents: read

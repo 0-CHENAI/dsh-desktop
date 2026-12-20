@@ -6,9 +6,6 @@ on:
       - main
     tags:
       - 'v*'
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       target:
@@ -32,14 +29,13 @@ permissions:
 
 concurrency:
   group: desktop-release-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   windows-x64:
     name: Windows x64
     if: >-
       startsWith(github.ref, 'refs/tags/v') ||
-      github.event_name == 'pull_request' ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_dispatch' &&
         (inputs.target == 'windows' || inputs.prerelease_tag != ''))
@@ -84,7 +80,7 @@ jobs:
       - name: Check Windows titlebar layout and button clicks
         run: node scripts/check-windows-titlebar-layout.cjs
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()
         with:
           name: windows-recovery-ui
           path: |
@@ -108,7 +104,6 @@ jobs:
         run: node scripts/verify/verify-target.mjs win32 x64 && node scripts/release/electron-builder-windows.mjs --win --x64 --publish never --config electron-builder.dev.cjs
       - name: Smoke test packaged Windows Harness and real client
         if: >-
-          github.event_name == 'pull_request' ||
           github.event_name == 'workflow_dispatch' ||
           (github.event_name == 'push' && github.ref == 'refs/heads/main')
         shell: pwsh
