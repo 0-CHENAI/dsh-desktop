@@ -48,6 +48,28 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # Restore caches before mutating package-lock.json's root version so the
+      # cache key stays aligned with git-tracked package-lock.json and ci.yml.
+      - name: Cache native Office and PPT build inputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build/office-downloads
+            .build/office-template-cache
+            .build/ppt-runtime
+          key: desktop-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/office-runtime/**', 'scripts/*ppt*', 'scripts/ppt/**', 'packages/dsh-desktop-office/**', 'packages/ppt-runtime/**', 'packages/office-runtime/**', 'patches/**', 'package-lock.json') }}
+          restore-keys: |
+            desktop-runtime-${{ runner.os }}-${{ runner.arch }}-
+      - name: Cache Windows packaging tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.nuget/packages
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: windows-packaging-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            windows-packaging-${{ runner.os }}-${{ runner.arch }}-
       - name: Set app version from release tag
         if: startsWith(github.ref, 'refs/tags/v')
         run: npm version --no-git-tag-version --allow-same-version "${{ github.ref_name }}"
@@ -62,19 +84,13 @@ jobs:
           git fetch --force --tags
           node scripts/next-release-version.mjs --apply
       - run: npm ci
-      - name: Cache native Office and PPT build inputs
-        uses: actions/cache@v4
-        with:
-          path: |
-            .build/office-downloads
-            .build/office-template-cache
-            .build/ppt-runtime
-          key: desktop-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/office-runtime/**', 'scripts/*ppt*', 'scripts/ppt/**', 'packages/dsh-desktop-office/**', 'packages/ppt-runtime/**', 'packages/office-runtime/**', 'patches/**', 'package-lock.json') }}
-          restore-keys: |
-            desktop-runtime-${{ runner.os }}-${{ runner.arch }}-
       - run: npm run typecheck
       - run: npm run build
+      # Protect main already requires CI / Test and typecheck (full two-phase
+      # Vitest) on an up-to-date PR before merge. Keep the full test & UI sweep
+      # on v* tag and manual dispatch releases without re-running it on main pushes.
       - name: Run Windows test suite (parallel then serial)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: |
           npx --no-install vitest run --mode windows-parallel
@@ -82,8 +98,10 @@ jobs:
           npx --no-install vitest run --mode windows-serial
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check recovery UI on native Windows at three display scales
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         run: node scripts/verify/check-recovery-ui.mjs
       - name: Check Windows titlebar layout and button clicks
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         run: node scripts/check-windows-titlebar-layout.cjs
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -146,6 +164,7 @@ jobs:
             dist-dev/dsh-desktop-dev-windows-x64-setup.exe.blockmap
             dist-dev/latest.yml
           if-no-files-found: error
+          retention-days: 1
 
   sign-windows:
     name: Sign Windows package locally with UKey

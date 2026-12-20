@@ -73,6 +73,38 @@ describe('fork release CI after the v0.16 migration', () => {
     }
   })
 
+  it('restores runtime and packaging caches before mutating package-lock.json and skips PR-duplicated tests on main pushes', () => {
+    const steps = release.jobs['windows-x64'].steps
+    const versionStep = steps.findIndex(step => step.run?.includes('next-release-version.mjs --apply'))
+    const runtimeCache = steps.findIndex(step => step.name === 'Cache native Office and PPT build inputs')
+    const packagingCache = steps.findIndex(step => step.name === 'Cache Windows packaging tools')
+    expect(versionStep).toBeGreaterThan(0)
+    expect(runtimeCache).toBeGreaterThanOrEqual(0)
+    expect(packagingCache).toBeGreaterThanOrEqual(0)
+    expect(runtimeCache).toBeLessThan(versionStep)
+    expect(packagingCache).toBeLessThan(versionStep)
+    expect(steps[packagingCache].with.path).toContain('~/.nuget/packages')
+    expect(steps[packagingCache].with.path).toContain('~/AppData/Local/electron-builder/Cache')
+
+    for (const stepName of [
+      'Run Windows test suite (parallel then serial)',
+      'Check recovery UI on native Windows at three display scales',
+      'Check Windows titlebar layout and button clicks'
+    ]) {
+      const step = steps.find(item => item.name === stepName)
+      expect(step?.if, stepName).toBeTruthy()
+      expect(enabled(step.if, 'windows', 'push', 'refs/heads/main'), `${stepName} on main push`).toBe(false)
+      expect(enabled(step.if, 'windows', 'push', 'refs/tags/v1.0.0'), `${stepName} on tag`).toBe(true)
+      expect(enabled(step.if, 'windows', 'workflow_dispatch', 'refs/heads/main'), `${stepName} on dispatch`).toBe(true)
+    }
+
+    const smoke = steps.find(item => item.name === 'Smoke test packaged Windows Harness and real client')
+    expect(enabled(smoke.if, 'windows', 'push', 'refs/heads/main')).toBe(true)
+
+    const devUpload = steps.find(item => item.with?.name === 'windows-x64-dev')
+    expect(devUpload?.with?.['retention-days']).toBe(1)
+  })
+
   it('retains native client verification and does not permanently exclude Windows tests', () => {
     expect(readFileSync('.github/workflows/ci.yml', 'utf8')).toContain('node scripts/check-desktop-profile.cjs')
     expect(readFileSync('.github/workflows/release.yml', 'utf8')).toContain('dist-dev\\win-unpacked\\DSH Desktop Dev.exe')
