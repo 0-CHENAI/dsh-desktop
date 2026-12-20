@@ -21,10 +21,10 @@ jobs:
   check:
     name: Test and typecheck
     # npm test/build prepare the locked Office payload; Linux is not a
-    # supported Desktop target. Run tests, target checks, and packaged smoke in
-    # one Windows job so PRs do not duplicate npm ci and build across runners.
+    # supported Desktop target. Run tests, target checks, and source profile
+    # smoke in one Windows job; full packaging smoke runs in release.yml.
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,16 +45,16 @@ jobs:
       - run: npm run typecheck
       - run: node scripts/verify/verify-target.mjs win32 ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
       - run: npm run build
-      # Build prepared the native payload; run the full suite once without pretest.
-      - run: npm exec -- vitest run
+      # Build prepared the native payload; split parallel unit suites from
+      # serial Electron/subprocess suites so Windows CI does not run all files single-threaded.
+      - name: Run Windows test suite (parallel then serial)
+        shell: pwsh
+        run: |
+          npx --no-install vitest run --mode windows-parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx --no-install vitest run --mode windows-serial
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - run: node scripts/check-desktop-profile.cjs
-      - run: node scripts/check-windows-titlebar-layout.cjs
-      # Package this job's validated build without rebuilding the Office payload.
-      - run: npm exec -- electron-builder --dir --config electron-builder.dev.cjs
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          CSC_FOR_PULL_REQUEST: 'true'
-      - run: node scripts/check-desktop-profile.cjs dist-dev/win-unpacked/resources/app.asar dist-dev/win-unpacked/resources "dist-dev/win-unpacked/DSH Desktop Dev.exe"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

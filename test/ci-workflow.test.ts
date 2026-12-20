@@ -27,9 +27,12 @@ describe('pull request CI', () => {
     expect(config.jobs.check?.name).toBe('Test and typecheck')
     expect(config.jobs.check?.['runs-on']).toBe('windows-latest')
     expect(workflow).toContain('npm ci')
-    expect(workflow).toContain('npm exec -- vitest run')
+    expect(workflow).toContain('vitest run --mode windows-parallel')
+    expect(workflow).toContain('vitest run --mode windows-serial')
     expect(workflow).toContain('npm run typecheck')
     expect(workflow).toContain('npm run build')
+    expect(workflow).toContain('node scripts/check-desktop-profile.cjs')
+    expect(workflow).not.toContain('electron-builder')
   })
 })
 
@@ -41,7 +44,7 @@ it('does not schedule GitHub-hosted macOS runners in CI or release workflows', a
   }
 })
 
-it('builds once per native job while retaining tests, packaging and target gates', async () => {
+it('builds once per native job while retaining two-phase tests and target gates', async () => {
   for (const file of ['ci.yml', 'release.yml']) {
     const workflow = parse(await readFile(path.join(projectRoot, '.github/workflows', file), 'utf8'))
     const jobs = file === 'ci.yml' ? ['check'] : ['windows-x64']
@@ -51,12 +54,17 @@ it('builds once per native job while retaining tests, packaging and target gates
       expect(runs.filter(run => run.includes('npm run build'))).toHaveLength(1)
       expect(runs.some(run => /npm test|npm run package:/.test(run))).toBe(false)
       expect(steps.some(step => step.uses === 'actions/cache@v4' && step.with?.path?.includes('.build/office-downloads'))).toBe(true)
-      expect(runs).toContain('npm exec -- vitest run')
+      const vitestIndex = runs.findIndex(
+        run => run.includes('vitest run --mode windows-parallel') && run.includes('vitest run --mode windows-serial')
+      )
+      expect(vitestIndex).toBeGreaterThanOrEqual(0)
       expect(runs.indexOf('npm run typecheck')).toBeGreaterThanOrEqual(0)
       expect(runs.indexOf('npm run typecheck')).toBeLessThan(runs.indexOf('npm run build'))
-      expect(runs.indexOf('npm run build')).toBeLessThan(runs.indexOf('npm exec -- vitest run'))
+      expect(runs.indexOf('npm run build')).toBeLessThan(vitestIndex)
       expect(runs.some(run => run.includes('verify-target.mjs'))).toBe(true)
-      expect(runs.some(run => run.includes('electron-builder'))).toBe(true)
+      if (file === 'release.yml') {
+        expect(runs.some(run => run.includes('electron-builder'))).toBe(true)
+      }
     }
   }
 })

@@ -43,7 +43,8 @@ describe('fork release CI after the v0.16 migration', () => {
     for (const name of nativeJobs) {
       const steps = release.jobs[name].steps
       const commands = steps.map(step => step.run || '').join('\n')
-      expect(commands).toContain('npm exec -- vitest run')
+      expect(commands).toContain('vitest run --mode windows-parallel')
+      expect(commands).toContain('vitest run --mode windows-serial')
       expect(commands).toContain('npm run typecheck')
       expect(commands).toContain('npm run build')
       expect(commands).toContain('node scripts/check-desktop-profile.cjs')
@@ -72,8 +73,9 @@ describe('fork release CI after the v0.16 migration', () => {
     }
   })
 
-  it('retains native packaged-client verification and does not permanently exclude Windows tests', () => {
-    expect(readFileSync('.github/workflows/ci.yml', 'utf8')).toContain('dist-dev/win-unpacked/resources/app.asar')
+  it('retains native client verification and does not permanently exclude Windows tests', () => {
+    expect(readFileSync('.github/workflows/ci.yml', 'utf8')).toContain('node scripts/check-desktop-profile.cjs')
+    expect(readFileSync('.github/workflows/release.yml', 'utf8')).toContain('dist-dev\\win-unpacked\\DSH Desktop Dev.exe')
     expect(WINDOWS_COMPLETE_EXCLUDES).toEqual([])
     const parallel = resolveVitestConfig('windows-parallel').test
     const serial = resolveVitestConfig('windows-serial').test

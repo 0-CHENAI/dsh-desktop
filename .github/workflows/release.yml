@@ -74,7 +74,13 @@ jobs:
             desktop-runtime-${{ runner.os }}-${{ runner.arch }}-
       - run: npm run typecheck
       - run: npm run build
-      - run: npm exec -- vitest run
+      - name: Run Windows test suite (parallel then serial)
+        shell: pwsh
+        run: |
+          npx --no-install vitest run --mode windows-parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx --no-install vitest run --mode windows-serial
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check recovery UI on native Windows at three display scales
         run: node scripts/verify/check-recovery-ui.mjs
       - name: Check Windows titlebar layout and button clicks
