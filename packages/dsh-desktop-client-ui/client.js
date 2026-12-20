@@ -331,12 +331,24 @@ window.__ModuleLoader__.load({
     const inject = ['locale', 'slots', 'sessions', 'uiWorkspace', 'configForms', 'sidebarRight', 'sidebarRightTabs', 'theme']
     function apply(ctx) {
       installPluginCardStyles(ctx)
-      // Shared page surfaces: keep the built-in light palette and lift dark greys together.
+      // Shared page surfaces and light tooltips: keep the built-in light palette,
+      // lift dark greys together, and route tooltip overrides through the theme
+      // service so light/dark switching stays token-driven without handwritten
+      // body theme-attribute branches. Upstream Tooltip.module.css defines no
+      // border/shadow tokens, so carry that minimal desktop seam here as well.
       ctx.effect(() => ctx.theme.overrideTokens('dsh-desktop-client-ui', {
         '--dsw-alias-bg-base': { light: 'var(--dsw-static-neutral-bluish-00)', dark: 'var(--dsw-static-neutral-bluish-900)' },
         '--dsw-alias-bg-document-preview': { light: 'var(--dsw-static-neutral-bluish-100)', dark: 'var(--dsw-static-neutral-bluish-900)' },
         '--dsw-alias-bg-layer-1': { light: 'var(--dsw-static-neutral-bluish-00)', dark: 'color-mix(in srgb, var(--dsw-static-neutral-bluish-875), white 2%)' },
-        '--dsw-alias-bg-layer-2': { light: 'var(--dsw-static-neutral-bluish-00)', dark: 'color-mix(in srgb, var(--dsw-static-neutral-bluish-850), white 2%)' }
+        '--dsw-alias-bg-layer-2': { light: 'var(--dsw-static-neutral-bluish-00)', dark: 'color-mix(in srgb, var(--dsw-static-neutral-bluish-850), white 2%)' },
+        '--dsw-alias-tooltip-bg': { light: 'var(--dsw-static-neutral-bluish-00)', dark: 'var(--dsw-static-neutral-bluish-750)' },
+        '--dsw-alias-tooltip-label': { light: 'var(--dsw-alias-label-primary)', dark: 'var(--dsw-static-neutral-bluish-00)' },
+        '--dsw-alias-tooltip-key-bg': {
+          light: 'color-mix(in srgb, var(--dsw-alias-tooltip-bg), black 8%)',
+          dark: 'color-mix(in srgb, var(--dsw-alias-tooltip-bg), white 18%)'
+        },
+        '--dsh-desktop-tooltip-border': { light: '1px solid var(--dsw-alias-border-l2)', dark: 'none' },
+        '--dsh-desktop-tooltip-shadow': { light: '0 4px 12px rgba(0, 0, 0, 0.12)', dark: 'none' }
       }))
       installConfiguredLinkClicks(ctx)
       applyRepair(ctx)
@@ -395,18 +407,12 @@ window.__ModuleLoader__.load({
             outline:2px solid var(--dsw-alias-state-business-primary); outline-offset:2px;
             background:var(--dsw-alias-bg-base);
           }
-          /* Light tooltips follow the page surface. :not() beats the theme's light
-             body rule without depending on stylesheet order, and does not match the
-             dark attribute. The bubble has no edge of its own, so a white fill needs
-             a border and shadow on the light canvas. Workbench hints omit data-side. */
-          body:not([data-ds-dark-theme]) {
-            --dsw-alias-tooltip-bg: var(--dsw-static-neutral-bluish-00);
-            --dsw-alias-tooltip-label: var(--dsw-alias-label-primary);
-            --dsw-alias-tooltip-key-bg: color-mix(in srgb, var(--dsw-alias-tooltip-bg), black 8%);
-          }
-          body:not([data-ds-dark-theme]) [role="tooltip"][data-side] {
-            border: 1px solid var(--dsw-alias-border-l2);
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+          /* Light tooltips share the light page surface, so border and shadow come
+             from the theme service override layer and collapse to none in dark mode.
+             Workbench hints omit data-side. */
+          [role="tooltip"][data-side] {
+            border: var(--dsh-desktop-tooltip-border, none);
+            box-shadow: var(--dsh-desktop-tooltip-shadow, none);
           }
         `
         document.head.appendChild(style)

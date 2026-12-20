@@ -99,7 +99,8 @@ describe('DSH Desktop client slot occupants', () => {
         return () => undefined
       }
     }
-    const overrideTokens = vi.fn(() => () => undefined)
+    const disposeTokens = vi.fn()
+    const overrideTokens = vi.fn(() => disposeTokens)
     const deleteSession = vi.fn(async () => undefined)
     plugin.apply({
       slots,
@@ -118,8 +119,22 @@ describe('DSH Desktop client slot occupants', () => {
       }
     })
     expect(overrideTokens).toHaveBeenCalledWith('dsh-desktop-client-ui', expect.objectContaining({
-      '--dsw-alias-bg-base': { light: 'var(--dsw-static-neutral-bluish-00)', dark: 'var(--dsw-static-neutral-bluish-900)' }
+      '--dsw-alias-bg-base': { light: 'var(--dsw-static-neutral-bluish-00)', dark: 'var(--dsw-static-neutral-bluish-900)' },
+      '--dsw-alias-tooltip-bg': { light: 'var(--dsw-static-neutral-bluish-00)', dark: 'var(--dsw-static-neutral-bluish-750)' },
+      '--dsw-alias-tooltip-label': { light: 'var(--dsw-alias-label-primary)', dark: 'var(--dsw-static-neutral-bluish-00)' },
+      '--dsw-alias-tooltip-key-bg': {
+        light: 'color-mix(in srgb, var(--dsw-alias-tooltip-bg), black 8%)',
+        dark: 'color-mix(in srgb, var(--dsw-alias-tooltip-bg), white 18%)'
+      },
+      '--dsh-desktop-tooltip-border': { light: '1px solid var(--dsw-alias-border-l2)', dark: 'none' },
+      '--dsh-desktop-tooltip-shadow': { light: '0 4px 12px rgba(0, 0, 0, 0.12)', dark: 'none' }
     }))
+    const registeredTokens = (overrideTokens.mock.calls[0] as unknown[] | undefined)?.[1] as Record<string, { light: unknown; dark: unknown }> | undefined
+    expect(registeredTokens).toBeDefined()
+    for (const pair of Object.values(registeredTokens ?? {})) {
+      expect(typeof pair.light).toBe('string')
+      expect(typeof pair.dark).toBe('string')
+    }
 
     expect(plugin.inject).toEqual(['locale', 'slots', 'sessions', 'uiWorkspace', 'configForms', 'sidebarRight', 'sidebarRightTabs', 'theme'])
     expect(registrations.map(({ config }) => config.name)).toEqual([
@@ -167,14 +182,14 @@ describe('DSH Desktop client slot occupants', () => {
     expect(appended[1]?.textContent).toContain("[data-dsh-market-nav-icon] span[class*=\"navIcon\"]")
     expect(appended[1]?.textContent).toContain("[data-dsh-better-sidebar-settings-nav] span[class*=\"navIcon\"]")
     const tooltipCss = appended[1]?.textContent ?? ''
-    expect(tooltipCss).toContain('body:not([data-ds-dark-theme])')
-    expect(tooltipCss).toContain('--dsw-alias-tooltip-bg: var(--dsw-static-neutral-bluish-00)')
-    expect(tooltipCss).toContain('--dsw-alias-tooltip-label: var(--dsw-alias-label-primary)')
-    expect(tooltipCss).toContain('--dsw-alias-tooltip-key-bg: color-mix(in srgb, var(--dsw-alias-tooltip-bg), black 8%)')
     expect(tooltipCss).toContain('[role="tooltip"][data-side]')
-    expect(tooltipCss).toContain('border: 1px solid var(--dsw-alias-border-l2)')
+    expect(tooltipCss).toContain('border: var(--dsh-desktop-tooltip-border, none)')
+    expect(tooltipCss).toContain('box-shadow: var(--dsh-desktop-tooltip-shadow, none)')
+    expect(tooltipCss).not.toContain('body:not([data-ds-dark-theme])')
     expect(tooltipCss).not.toContain('body[data-ds-dark-theme]')
+    expect(tooltipCss).not.toContain('--dsw-alias-tooltip-')
     for (const dispose of disposeStyles) dispose()
+    expect(disposeTokens).toHaveBeenCalledOnce()
     expect(removeStyle).toHaveBeenCalledTimes(2)
 
     const sidebarName = registrations.find(
